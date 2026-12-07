@@ -250,6 +250,14 @@
     <div class="kv" id="netKv"></div>
     <canvas id="netChart" height="160" style="margin-top:8px"></canvas>
     <div class="note" id="netCompare"></div>
+    <h2 style="margin-top:14px">Plan link</h2>
+    <div class="grid">
+      <div><label>This radio in the plan</label><select id="pmRadio"></select></div>
+      <div><label>Link</label><select id="pmLink"></select></div>
+    </div>
+    <div style="overflow-x:auto;margin-top:8px"><table id="pmTable"></table></div>
+    <div class="row"><button class="b p" id="pmApply">⬇ Use radio settings in plan</button></div>
+    <div class="note" id="pmNote">Copies the real radio models, frequency, channel width and Tx power into the plan, so the plan's predictions use what is actually installed. Imported designs (e.g. from UISP Design Center) have no models or channels, so do this once per link.</div>
     <h2 style="margin-top:14px">Radio location</h2>
     <div class="grid">
       <div><label>This radio is at site</label><select id="locSite"></select></div>

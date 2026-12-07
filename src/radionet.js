@@ -147,16 +147,31 @@ export class AirOS {
 const chainDbm = (arr, nf) => (arr || []).filter(v => v != null && v !== 0).map(v => v < 0 ? v : nf != null ? v + nf : null).filter(v => v != null);
 const n = v => { const x = parseFloat(v); return isNaN(x) ? null : x; };
 
+// airOS sometimes reports a model as its short product code (e.g. the far end's "platform").
+// Map the common ones to the catalog names so matchRadio() can find them.
+const MODEL_CODES = [
+  [/^PBE-?5AC-?(GEN2|G2)\b/i, "PowerBeam 5AC Gen2"], [/^PBE-?5AC-?ISO/i, "PowerBeam 5AC ISO Gen2"], [/^PBE-?5AC-?620/i, "PowerBeam 5AC 620"],
+  [/^PBE-?5AC-?500/i, "PowerBeam 5AC 500"], [/^LBE-?5AC-?(GEN2|G2)\b/i, "LiteBeam 5AC Gen2"], [/^LBE-?5AC-?LR/i, "LiteBeam 5AC LR"],
+  [/^NBE-?5AC-?(GEN2|G2)\b/i, "NanoBeam 5AC Gen2"], [/^NBE-?5AC-?19/i, "NanoBeam 5AC"], [/^LOCO-?5AC|^NS-?5ACL/i, "NanoStation 5AC Loco"],
+  [/^NS-?5AC\b/i, "NanoStation 5AC"], [/^R5AC-?(PRISM|PTMP|PTP|LITE)/i, "Rocket 5AC Prism"], [/^LAP-?120/i, "LiteAP AC"],
+  [/^PS-?5AC/i, "PrismStation 5AC"],
+];
+export function modelName(code) {
+  const c = String(code || "").trim(); if (!c) return "";
+  for (const [re, name] of MODEL_CODES) if (re.test(c)) return name;
+  return c;
+}
+
 export function normalizeStatus(s) {
   const w = s.wireless || {}, h = s.host || {}, sta = (w.sta || [])[0] || null;
   const nf = n(sta?.noisefloor ?? w.noisef);
   const out = {
-    hostname: h.hostname, model: h.devmodel, firmware: h.fwversion, uptime: n(h.uptime),
+    hostname: h.hostname, model: modelName(h.devmodel), firmware: h.fwversion, uptime: n(h.uptime),
     mode: w.mode, essid: w.essid, freq: n(w.frequency), center: n(w.center1_freq), width: n(w.chanbw ?? w.chwidth),
     txPower: n(w.txpower), distance: n(sta?.distance ?? w.distance), noise: nf,
     stations: (w.sta || []).length, connected: !!sta || n(w.signal) != null && n(w.signal) < 0,
     signal: n(sta?.signal ?? w.signal), chains: chainDbm(sta?.chainrssi ?? w.chainrssi, nf),
-    remote: sta?.remote ? { hostname: sta.remote.hostname, signal: n(sta.remote.signal), chains: chainDbm(sta.remote.chainrssi, n(sta.remote.noisefloor)), txPower: n(sta.remote.tx_power), model: sta.remote.platform || sta.remote.devmodel } : null,
+    remote: sta?.remote ? { hostname: sta.remote.hostname, signal: n(sta.remote.signal), chains: chainDbm(sta.remote.chainrssi, n(sta.remote.noisefloor)), txPower: n(sta.remote.tx_power), model: modelName(sta.remote.devmodel || sta.remote.platform) } : null,
     peer: sta ? { mac: sta.mac, ip: sta.lastip, name: sta.name } : null,
     quality: n(sta?.airmax?.quality ?? w.polling?.quality ?? w.ccq), capacity: n(sta?.airmax?.capacity ?? w.polling?.capacity),
     txRate: n(sta?.tx_rate ?? w.txrate), rxRate: n(sta?.rx_rate ?? w.rxrate),

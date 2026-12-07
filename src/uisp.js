@@ -115,6 +115,7 @@ function matchHeight(text) {
 export function kmlToProject(kmlText, radios, uid, defaultName = "UISP import") {
   const doc = new DOMParser().parseFromString(kmlText, "application/xml");
   if (doc.getElementsByTagName("parsererror").length) throw new Error("the KML could not be parsed");
+  if (isDesignCenter(doc)) return designCenterToProject(doc, radios, uid, defaultName);
   const def = radios[0];
   const sites = [], links = [], stats = { points: 0, lines: 0, skipped: 0, matched: 0 };
   const siteAt = (pt, name) => {
@@ -169,6 +170,83 @@ export function kmlToProject(kmlText, radios, uid, defaultName = "UISP import") 
   const docEl = first(doc, "Document");
   const name = (docEl && [...docEl.children].find(c => c.localName === "name")?.textContent.trim()) || defaultName;
   return { project: { name, settings: {}, sites, links, terrain: {}, source: "uisp-design-center" }, stats };
+}
+
+// ---------------------------------------------------------------- UISP Design Center export format
+// Each top-level Folder is a device (a Point styled #radio… or #apPtmp…); each sub-Folder is a device
+// linked to it, holding its Point plus "Terrain profile", "UISP Design Center terrain profile" (256 SRTM
+// ground heights along the path) and "Line of Sight" lines. "axisLabels" folders hold the height-scale
+// drawing ("5 m", "10 m"…) and are ignored. Descriptions: "latitude: …, longitude: …, altitude: 1284 m, height: 9 m"
+// (altitude = antenna height above sea level). The file has no device models or frequencies.
+const childEls = (el, name) => [...el.children].filter(c => c.localName === name);
+const ownName = el => childEls(el, "name")[0]?.textContent.trim() || "";
+function isDesignCenter(doc) {
+  return kids(doc, "Placemark").some(pm => ownName(pm) === "UISP Design Center terrain profile" || /^#(radio|apPtmp)/.test(txt(pm, "styleUrl")));
+}
+const DC_DEFAULT = { ap: ["ac-sec90", "sector"], client: ["ac-lbg2", "cpe"], ptp: ["ac-pbg2", "ptp"] };
+function dcModel(radios, role) {
+  const [id, kind] = DC_DEFAULT[role];
+  return radios.find(r => r.id === id) || radios.find(r => r.kind === kind) || radios[0];
+}
+function designCenterToProject(doc, radios, uid, defaultName) {
+  const sites = [], links = [], terrain = {}, stats = { points: 0, lines: 0, skipped: 0, matched: 0, designCenter: true, guessed: 0 };
+  const key = (a, b) => [a.lat, a.lon, b.lat, b.lon].map(v => (+v).toFixed(5)).join(",");
+  const siteAt = (pt, name) => {
+    let st = sites.find(x => dist(x, pt) < SAME_SITE_M);
+    if (!st) { st = { id: uid(), name: name || `Site ${sites.length + 1}`, lat: +pt.lat.toFixed(6), lon: +pt.lon.toFixed(6), gnd: null, radios: [] }; sites.push(st); }
+    return st;
+  };
+  // the device Point placed directly in a folder → radio
+  const deviceOf = (folder, role) => {
+    const pm = childEls(folder, "Placemark").find(p => first(p, "Point")); if (!pm) return null;
+    const c = coords(txt(first(pm, "Point"), "coordinates"))[0]; if (!c) return null;
+    stats.points++;
+    const name = ownName(pm) || ownName(folder), desc = stripHtml(txt(pm, "description"));
+    const isAp = /^#apPtmp/.test(txt(pm, "styleUrl"));
+    const h = +(desc.match(/height:\s*(-?\d+(?:\.\d+)?)\s*m/i)?.[1] ?? 15);
+    const alt = desc.match(/altitude:\s*(-?\d+(?:\.\d+)?)\s*m/i)?.[1];
+    const named = matchRadio(`${name} ${desc}`, radios);
+    const model = named || dcModel(radios, isAp ? "ap" : role);
+    if (named) stats.matched++; else stats.guessed++;
+    const st = siteAt(c, name);
+    if (st.gnd == null && alt != null) st.gnd = +(+alt - h).toFixed(1);
+    let label = name === st.name && !isAp ? "" : name + (isAp ? " (AP)" : "");
+    if (label && st.radios.some(r => r.label === label)) { let i = 2; while (st.radios.some(r => r.label === `${label} #${i}`)) i++; label += ` #${i}`; }
+    const r = { id: uid(), model: model.id, label, h: +h.toFixed(1), tx: model.tx, cable: 0 };
+    st.radios.push(r);
+    return { r, st, isAp, model };
+  };
+  const top = first(doc, "Document") || doc.documentElement;
+  for (const f of childEls(top, "Folder")) {
+    if (ownName(f) === "axisLabels") continue;
+    const parentRole = "ptp";
+    let parent = null;
+    const subs = childEls(f, "Folder").filter(x => ownName(x) !== "axisLabels");
+    // a device's role depends on what it links to: an AP serves clients, otherwise it's a PtP radio
+    parent = deviceOf(f, parentRole);
+    if (!parent) { stats.skipped++; continue; }
+    for (const sf of subs) {
+      const child = deviceOf(sf, parent.isAp ? "client" : "ptp");
+      if (!child) { stats.skipped++; continue; }
+      if (child.st === parent.st) { stats.skipped++; continue; }
+      stats.lines++;
+      const m = parent.model, n = child.model;
+      const widths = m.widths.filter(w => n.widths.includes(w)), ws = widths.length ? widths : m.widths;
+      links.push({ id: uid(), a: parent.r.id, b: child.r.id, freq: m.fDef, bw: ws.includes(20) ? 20 : ws[0] });
+      // Design Center's own SRTM terrain profile → 100 evenly spaced ground heights (LinkAlign's format)
+      const prof = childEls(sf, "Placemark").find(p => ownName(p) === "UISP Design Center terrain profile");
+      const zs = prof ? txt(prof, "coordinates").trim().split(/\s+/).map(t => +t.split(",")[2]).filter(Number.isFinite) : [];
+      if (zs.length >= 2) {
+        const N = 100, out = [];
+        for (let i = 0; i < N; i++) { const x = i / (N - 1) * (zs.length - 1), j = Math.min(Math.floor(x), zs.length - 2), t = x - j; out.push(+(zs[j] * (1 - t) + zs[j + 1] * t).toFixed(1)); }
+        terrain[key(parent.st, child.st)] = out;
+      }
+    }
+  }
+  if (!sites.length) throw new Error("no devices found in the Design Center file");
+  const docEl = first(doc, "Document");
+  const name = (docEl && ownName(docEl)) || defaultName;
+  return { project: { name, settings: {}, sites, links, terrain, source: "uisp-design-center" }, stats };
 }
 
 // File → { project, stats }  (accepts .kmz or .kml)

@@ -770,10 +770,12 @@ $("uispImport").onchange = async e => {
     let n = project.name, i = 2; while (all[n]) n = `${project.name} (${i++})`;
     project.name = n; all[n] = project; localStorage.setItem("projects", JSON.stringify(all));
     openProject(project); renderProjList();
-    proj.sites.forEach(s => fetchGround(s));
+    proj.sites.filter(s => s.gnd == null).forEach(s => fetchGround(s));
     const nr = project.sites.reduce((t, s) => t + s.radios.length, 0);
     $("uispStatus").innerHTML = `Imported and saved as <b>${esc(n)}</b>: ${project.sites.length} sites, ${nr} radios, ${project.links.length} links.` +
-      (nr > stats.matched ? ` ${nr - stats.matched} radio(s) had no recognised model and use ${esc(BUILTIN_RADIOS[0].name)}. Check them below.` : "") +
+      (stats.designCenter
+        ? ` Positions, heights, ground elevations and terrain come from Design Center. Its export has no radio models or frequencies, so ${stats.guessed} radio(s) got a stand-in (sector for APs, LiteBeam 5AC Gen2 for their clients, PowerBeam 5AC Gen2 for backhauls) and links use ${esc(String(project.links[0]?.freq ?? 5.8))} GHz / 20 MHz – set the real models and channels.`
+        : nr > stats.matched ? ` ${nr - stats.matched} radio(s) had no recognised model and use ${esc(BUILTIN_RADIOS[0].name)}. Check them below.` : "") +
       (stats.skipped ? ` ${stats.skipped} item(s) skipped.` : "");
   } catch (err) { $("uispStatus").textContent = "Import failed: " + err.message; }
 };
@@ -857,7 +859,7 @@ function renderAlignOptions() {
 function syncAlignTarget() {
   const [id, end] = ($("side").value || "").split("|"); const r = results[id];
   if (!r || r.error) { alignCtx = null; return; }
-  alignCtx = { res: r, end };
+  alignCtx = { res: r, end, link: id };
   $("tAz").value = norm360((end === "a" ? r.azAB : r.azBA) - r.decl).toFixed(1);
   $("tEl").value = (end === "a" ? r.elA : r.elB).toFixed(2);
 }
@@ -1222,13 +1224,15 @@ function renderNetLive() {
   ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("");
   // compare with the plan's expected RSSI for the link being aligned
   let cmp = "";
-  if (alignCtx && s.signal != null) {
+  // only when the Align tab is set to this radio's link (otherwise the plan-link table below covers it)
+  if (alignCtx && s.signal != null && (!$("pmLink").value || $("pmLink").value === alignCtx.link)) {
     const exp = alignCtx.end === "a" ? alignCtx.res.rssiBA : alignCtx.res.rssiAB, gap = exp - s.signal;
     cmp = `Plan expects ${f1(exp)} dBm here (${$("side").selectedOptions[0]?.text || ""}). Measured is ${f1(Math.abs(gap))} dB ${gap > 0 ? "lower" : "higher"}. ` +
       (gap > 12 ? "⚠ Probably on a side lobe or obstructed: sweep wider." : gap > 5 ? "Keep peaking." : "✔ Close to the plan.");
   }
   if (s.chains.length > 1 && Math.abs(s.chains[0] - s.chains[1]) > 5) cmp += ` ⚠ Chain imbalance ${f1(Math.abs(s.chains[0] - s.chains[1]))} dB: check polarization, feed and connectors.`;
   $("netCompare").textContent = cmp;
+  renderPlanMatch();
   drawNetChart();
   if (s.gps) loc.gps = s.gps;
   if (s.remoteGps) loc.peerGps = s.remoteGps;
@@ -1257,6 +1261,7 @@ $("netFeed").onclick = () => {
 };
 $("netWeb").onclick = () => netSess && openWeb(netSess.host);
 async function netDisconnect() {
+  $("pmRadio").value = ""; pmHtml = ""; pmOpts = "";
   clearInterval(netTimer); netTimer = null;
   if (netSess) { const s = netSess; netSess = null; s.logout(); }
   netLast = null; $("netLive").style.display = "none"; $("liveRssi").textContent = "";
@@ -1291,6 +1296,120 @@ function locAutoSites(force) {
   }
 }
 const fmtLL = p => `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`;
+
+// ---------------------------------------------------------------- plan link: radio settings → plan
+// Finds the connected radio and its link in the plan, compares plan with reality, and copies the real
+// models, channel and Tx power into the plan.
+let pmHtml = "", pmOpts = "";
+const lc = v => String(v || "").trim().toLowerCase();
+const linksOf = rid => proj.links.filter(l => l.a === rid || l.b === rid);
+function pmGuessRadio() {
+  const st = netLast || {}, host = netSess.host, hostIp = host.split(":")[0], name = lc(st.hostname), macs = st.macs || [];
+  const all = proj.sites.flatMap(s => s.radios.map(r => ({ r, s })));
+  const by = f => all.filter(f);
+  let c = by(({ r }) => r.ip && (r.ip === host || r.ip === hostIp));
+  if (!c.length) c = by(({ r }) => r.mac && macs.includes(lc(r.mac)));
+  if (!c.length && name) c = by(({ r }) => lc(r.label) === name || lc(r.label).replace(/ \(ap\)( #\d+)?$/, "") === name);
+  if (!c.length && name) c = by(({ r, s }) => lc(s.name) === name && (!r.label || s.radios.length === 1));
+  if (!c.length && $("locSite").value) c = by(({ s }) => s.id === $("locSite").value);
+  // several candidates: prefer the one whose link goes to the far-end site
+  const peerSite = $("locPeerSite").value;
+  const pick = c.find(({ r }) => linksOf(r.id).some(l => findRadio(l.a === r.id ? l.b : l.a)?.site.id === peerSite)) || c[0];
+  return pick?.r.id || "";
+}
+function pmGuessLink(rid) {
+  const ls = linksOf(rid); if (ls.length <= 1) return ls[0]?.id || "";
+  const st = netLast || {}, pn = [st.remote?.hostname, st.peer?.name].filter(Boolean).map(lc), pip = st.peer?.ip;
+  const other = l => findRadio(l.a === rid ? l.b : l.a);
+  return (ls.find(l => { const o = other(l); return o && ((pip && o.radio.ip === pip) || pn.includes(lc(o.radio.label)) || pn.includes(lc(o.site.name))); })
+    || ls.find(l => other(l)?.site.id === $("locPeerSite").value) || ls[0]).id;
+}
+function pmFillSelects() {
+  const radios = proj.sites.flatMap(s => s.radios.map(r => `<option value="${r.id}">${esc(s.name + " – " + (r.label || radioById(r.model).name))}</option>`));
+  const opts = `<option value="">– not in the plan –</option>` + radios.join("");
+  if (opts !== pmOpts) { const cur = $("pmRadio").value; $("pmRadio").innerHTML = pmOpts = opts; $("pmRadio").value = cur; }
+  if (!$("pmRadio").value && netSess) $("pmRadio").value = pmGuessRadio();
+  const rid = $("pmRadio").value, lopts = linksOf(rid).map(l => `<option value="${l.id}">↔ ${esc(radioLabel(l.a === rid ? l.b : l.a))}</option>`).join("");
+  const want = `<option value="">${rid ? "– no link –" : "–"}</option>` + lopts;
+  if ($("pmLink").dataset.for !== rid || $("pmLink").innerHTML !== want) {
+    const cur = $("pmLink").dataset.for === rid ? $("pmLink").value : "";
+    $("pmLink").innerHTML = want; $("pmLink").dataset.for = rid;
+    $("pmLink").value = cur || pmGuessLink(rid);
+  }
+}
+// what the radio says, mapped to catalog models / plan values
+function pmReal(here) {
+  const s = netLast || {};
+  const model = text => { if (!text) return null; const m = matchRadio(text, allRadios()); return m ? { m, text } : { m: null, text }; };
+  const freq = s.center || s.freq || null;
+  return { model: keepAntenna(model(s.model), here.model), tx: s.txPower, freq, width: s.width, signal: s.signal, remote: s.remote,
+    rmodel: s.remote?.model ? model(s.remote.model) : null };
+}
+function renderPlanMatch() {
+  if (!netSess || !netLast) return;
+  pmFillSelects();
+  const rid = $("pmRadio").value, l = proj.links.find(x => x.id === $("pmLink").value);
+  const here = rid ? findRadio(rid) : null;
+  if (!here) { pmSet(`<tr><td class="mut">Pick which radio in the plan this is (or add it from the scan list with <b>Add to plan</b>).</td></tr>`); $("pmApply").disabled = true; return; }
+  const real = pmReal(here);
+  const far = l ? findRadio(l.a === rid ? l.b : l.a) : null;
+  if (far) real.rmodel = keepAntenna(real.rmodel, far.model);
+  const res = l ? calcLink(l) : null, ok = res && !res.error;
+  const expHere = ok ? (l.a === rid ? res.rssiBA : res.rssiAB) : null, expFar = ok ? (l.a === rid ? res.rssiAB : res.rssiBA) : null;
+  const same = (a, b) => a === b ? "" : " class=\"warn\"";
+  const mName = x => x ? (x.m ? esc(x.m.name) + (x.kept ? ` <span class="mut">(antenna kept from plan)</span>` : x.antennaGuess ? ` <span class="warn">(antenna guessed – a Rocket can't report its antenna; pick the right one after copying)</span>` : "") : `${esc(x.text)} <span class="bad">not in the radio library</span>`) : "–";
+  const gap = (meas, exp) => meas == null || exp == null ? "" : (() => { const g = exp - meas; return ` <span class="${Math.abs(g) <= 5 ? "ok" : Math.abs(g) <= 10 ? "warn" : "bad"}">(${g > 0 ? f1(g) + " dB weaker" : f1(-g) + " dB stronger"} than plan)</span>`; })();
+  const rows = [
+    ["", "Plan", "Radio"],
+    [`Model – ${esc(here.site.name)}`, esc(here.model.name), mName(real.model), real.model?.m && real.model.m.id !== here.model.id],
+    ...(far ? [[`Model – ${esc(far.site.name)}`, esc(far.model.name), mName(real.rmodel), real.rmodel?.m && real.rmodel.m.id !== far.model.id]] : []),
+    ...(l ? [["Frequency", `${f1(l.freq, 3)} GHz`, real.freq ? `${f1(real.freq, 3)} GHz` : "–", real.freq && Math.abs(real.freq - l.freq) > 0.0005],
+             ["Channel width", `${l.bw} MHz`, real.width ? `${real.width} MHz` : "–", real.width && real.width !== l.bw]] : []),
+    [`Tx power – ${esc(here.site.name)}`, `${f1(here.radio.tx, 0)} dBm`, real.tx != null ? `${f1(real.tx, 0)} dBm` : "–", real.tx != null && Math.round(real.tx) !== Math.round(here.radio.tx)],
+    ...(far ? [[`Tx power – ${esc(far.site.name)}`, `${f1(far.radio.tx, 0)} dBm`, real.remote?.txPower != null ? `${f1(real.remote.txPower, 0)} dBm` : "–", real.remote?.txPower != null && Math.round(real.remote.txPower) !== Math.round(far.radio.tx)]] : []),
+    ...(l ? [[`Signal at ${esc(here.site.name)}`, expHere != null ? `${f1(expHere)} dBm` : "–", real.signal != null ? `${f1(real.signal, 0)} dBm${gap(real.signal, expHere)}` : "–"],
+             [`Signal at ${esc(far.site.name)}`, expFar != null ? `${f1(expFar)} dBm` : "–", real.remote?.signal != null ? `${f1(real.remote.signal, 0)} dBm${gap(real.remote.signal, expFar)}` : "–"]] : []),
+  ];
+  pmSet(rows.map((r, i) => i === 0 ? `<tr><th></th><th>${r[1]}</th><th>${r[2]}</th></tr>` : `<tr><td>${r[0]}</td><td>${r[1]}</td><td${r[3] ? " class=\"warn\"" : ""}>${r[2]}</td></tr>`).join(""));
+  const changes = rows.slice(1).filter(r => r[3]).length;
+  $("pmApply").disabled = !changes;
+  $("pmApply").textContent = changes ? `⬇ Use radio settings in plan (${changes} change${changes > 1 ? "s" : ""})` : "✔ Plan matches the radio";
+  if (!l) pmNote(`${esc(here.site.name)} has no link in the plan yet – only this radio's model and Tx power can be copied.`);
+}
+// a Rocket reports itself, not its antenna: keep the plan's Rocket variant (dish, sector…) when there is one
+function keepAntenna(real, planModel) {
+  if (!real?.m || !/^Rocket/i.test(real.text)) return real;
+  return planModel.name.startsWith(real.m.name.split(" + ")[0]) ? { ...real, m: planModel, kept: true } : { ...real, antennaGuess: true };
+}
+const pmSet = html => { if (html !== pmHtml) $("pmTable").innerHTML = pmHtml = html; };
+const pmNote = html => { $("pmNote").innerHTML = html; };
+["pmRadio", "pmLink"].forEach(id => $(id).onchange = () => { if (id === "pmRadio") $("pmLink").dataset.for = ""; pmHtml = ""; renderPlanMatch(); });
+$("pmApply").onclick = () => {
+  const rid = $("pmRadio").value, here = findRadio(rid); if (!here || !netLast) return;
+  const l = proj.links.find(x => x.id === $("pmLink").value), far = l ? findRadio(l.a === rid ? l.b : l.a) : null;
+  const real = pmReal(here); if (far) real.rmodel = keepAntenna(real.rmodel, far.model);
+  const done = [], notes = [];
+  const setModel = (f, x) => { if (x?.m && x.m.id !== f.model.id) { f.radio.model = x.m.id; done.push(`${f.site.name}: ${x.m.name}`); if (x.antennaGuess) notes.push(`${f.site.name} is a Rocket: the antenna (${x.m.name.split(" + ")[1] || "?"}) is a guess – tap its model in the Plan tab and pick the right Rocket + antenna.`); } else if (x && !x.m) notes.push(`${f.site.name}'s model "${x.text}" isn't in the radio library – add it in the Radios tab, then pick it.`); };
+  setModel(here, real.model); if (far) setModel(far, real.rmodel);
+  const setTx = (f, tx) => { if (tx == null) return; const max = radioById(f.radio.model).tx, v = Math.min(Math.round(tx), max);
+    if (v !== Math.round(f.radio.tx)) { f.radio.tx = v; done.push(`${f.site.name} Tx ${v} dBm`); } if (tx > max) notes.push(`${f.site.name} reports ${f1(tx, 0)} dBm, above the model's ${max} dBm – capped.`); };
+  setTx(here, real.tx); if (far) setTx(far, real.remote?.txPower);
+  if (l) {
+    if (real.freq && Math.abs(real.freq - l.freq) > 0.0005) { l.freq = +real.freq.toFixed(4); done.push(`${f1(l.freq, 3)} GHz`); }
+    if (real.width && real.width !== l.bw) {
+      const A = radioById(findRadio(l.a).radio.model), B = radioById(findRadio(l.b).radio.model);
+      if (A.widths.includes(real.width) && B.widths.includes(real.width)) { l.bw = real.width; done.push(`${real.width} MHz`); }
+      else notes.push(`The radios run ${real.width} MHz, which the plan's models don't list – check the models.`);
+    }
+  }
+  // remember the radio's address so it's recognised straight away next time
+  here.radio.ip = netSess.host.split(":")[0];
+  if (netLast.macs?.length && !here.radio.mac) here.radio.mac = netLast.macs[0];
+  if (far && netLast.peer?.ip && !far.radio.ip) far.radio.ip = netLast.peer.ip;
+  persist(); renderAll(); pmHtml = ""; pmOpts = ""; renderPlanMatch();
+  pmNote((done.length ? `✔ Updated: ${esc(done.join(", "))}.` : "Nothing to change.") + (notes.length ? " ⚠ " + esc(notes.join(" ")) : "")
+    + (l && netLast.stations > 1 ? ` <span class="mut">This radio is an AP with ${netLast.stations} clients; the signal figures are for the first one. Connect to each client radio to check its own link.</span>` : ""));
+};
 function renderLoc() {
   if (!netSess) return;
   if (!$("locSite").value || !$("locPeerSite").value) locAutoSites(false);
