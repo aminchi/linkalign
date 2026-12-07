@@ -15,74 +15,114 @@
 <main>
 <!-- ================= PLAN ================= -->
 <section class="tab on" id="t-plan">
-  <div class="card">
-    <div class="row" style="margin-top:0;justify-content:space-between">
-      <h2 style="margin:0">Network design</h2>
-      <div class="row" style="margin-top:0">
-        <input id="projName" style="width:150px" placeholder="Project name">
-        <button class="b" id="projSave">💾 Save</button>
-        <select id="projList" style="width:auto"></select>
-        <button class="b" id="projNew">New</button>
-        <button class="b" id="projExport">⬇ Export</button>
-        <label class="b" style="display:inline-block;color:var(--txt);font-size:15px">⬆ Import<input type="file" id="projImport" accept=".json,application/json" hidden></label>
+<div class="ws">
+  <!-- map workspace -->
+  <div class="ws-map">
+    <div id="map"></div>
+    <div class="ws-tools">
+      <button class="b p" id="addSiteMode" title="Add a site: tap the map where it goes (or right-click the map)">➕ Add site</button>
+      <button class="b p" id="linkMode" title="Link two sites: tap one site, then the other">🔗 Link sites</button>
+      <button class="b" id="addSiteGps" title="Add a site at your current GPS position">📍 My GPS</button>
+      <button class="b" id="fitMap" title="Zoom to show all sites">🔍 Fit</button>
+    </div>
+    <div class="ws-status" id="gpsStatus"></div>
+  </div>
+
+  <!-- side panel: overview / selected site / selected link -->
+  <aside class="ws-panel" id="panel">
+    <div id="pv-overview">
+      <div class="card">
+        <div class="row" style="margin-top:0">
+          <input id="projName" style="flex:1;min-width:120px" placeholder="Project name">
+          <button class="b" id="projSave">💾 Save</button>
+          <button class="b" id="projNew">New</button>
+        </div>
+        <div class="row">
+          <select id="projList" style="flex:1;min-width:120px"></select>
+          <button class="b" id="projExport" title="Save the project as a JSON file">⬇ Export</button>
+          <label class="b" title="Open a project JSON file">⬆ Import<input type="file" id="projImport" accept=".json,application/json" hidden></label>
+        </div>
+        <details class="sub" id="uispBox">
+          <summary>UISP Design Center</summary>
+          <div class="row">
+            <a class="b" href="https://design.uisp.com/" target="_blank" rel="noopener">↗ Open Design Center</a>
+            <label class="b">⬆ Import design (.kmz/.kml)<input type="file" id="uispImport" accept=".kmz,.kml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml" hidden></label>
+            <button class="b" id="uispExport">⬇ Export KMZ</button>
+          </div>
+          <div class="note" id="uispStatus">In Design Center, export your design as KMZ and import it here. The import is saved as a project. Export KMZ writes the plan back out for Design Center or Google Earth.</div>
+        </details>
+      </div>
+
+      <div class="card">
+        <h2>Sites <span class="mut" id="siteCount"></span></h2>
+        <div id="siteIndex"></div>
+      </div>
+
+      <div class="card">
+        <h2>Links <span class="mut" id="linkCount"></span></h2>
+        <div id="linkList" style="overflow-x:auto"></div>
+        <details class="sub">
+          <summary>Link two specific radios</summary>
+          <div class="grid">
+            <div><label>From radio</label><select id="lnkA"></select></div>
+            <div><label>To radio</label><select id="lnkB"></select></div>
+            <div style="align-self:end"><button class="b p" id="lnkAdd" style="width:100%">🔗 Create link</button></div>
+          </div>
+        </details>
+      </div>
+
+      <div class="card">
+        <details class="sub" style="margin:0">
+          <summary><b>Global settings</b></summary>
+          <div class="grid">
+            <div><label>Misc/rain margin loss (dB)</label><input id="misc" type="number" value="2"></div>
+            <div><label>Max EIRP limit (dBm, 0 = none)</label><input id="eirpMax" type="number" value="0"></div>
+            <div><label>Obstacle/clutter height (m)</label><input id="clutter" type="number" value="0"></div>
+            <div><label>k-factor</label><select id="kf"><option value="1.333">4/3 (standard)</option><option value="1">1 (conservative)</option><option value="0.667">2/3 (worst case)</option></select></div>
+            <div><label>Magnetic declination (° , E = +)</label><input id="decl" type="number" step="any" value="0"></div>
+          </div>
+          <div class="note">Declination converts true bearings to compass (magnetic) bearings – look it up for your area (e.g. NOAA "Magnetic Field Calculator"). The DEM terrain ignores buildings and trees: add them as clutter height.</div>
+        </details>
       </div>
     </div>
-    <div class="row uisp">
-      <b style="font-size:14px">UISP Design Center</b>
-      <a class="b" href="https://design.uisp.com/" target="_blank" rel="noopener">↗ Open Design Center</a>
-      <label class="b" style="display:inline-block;color:var(--txt);font-size:15px">⬆ Import design (.kmz/.kml)<input type="file" id="uispImport" accept=".kmz,.kml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml" hidden></label>
-      <button class="b" id="uispExport">⬇ Export KMZ</button>
-    </div>
-    <div class="note" id="uispStatus">In Design Center, export your design as KMZ and import it here. The import is saved as a project. Export KMZ writes the plan back out for Design Center or Google Earth.</div>
-    <div id="map" style="margin-top:10px"></div>
-    <div class="row">
-      <button class="b p" id="addSiteMode">➕ Add site (tap map)</button>
-      <button class="b" id="addSiteGps">📍 Add site at my GPS position</button>
-      <button class="b" id="fitMap">🔍 Fit all</button>
-    </div>
-    <div class="note" id="gpsStatus"></div>
-  </div>
 
-  <div class="card">
-    <h2>Sites &amp; radios</h2>
-    <div id="siteList"></div>
-    <div class="note">Each site can hold several radios (e.g. a backhaul dish and an AP sector). Pick the radio model from the library; manage models in the <b>Radios</b> tab.</div>
-  </div>
-
-  <div class="card">
-    <h2>Links</h2>
-    <div class="grid">
-      <div><label>From radio</label><select id="lnkA"></select></div>
-      <div><label>To radio</label><select id="lnkB"></select></div>
-      <div style="align-self:end"><button class="b p" id="lnkAdd" style="width:100%">🔗 Create link</button></div>
+    <div id="pv-site" hidden>
+      <div class="ws-back"><button class="b" data-back>← All sites &amp; links</button></div>
+      <div id="siteList"></div>
+      <div id="siteLinks"></div>
     </div>
-    <div id="linkList" style="margin-top:10px;overflow-x:auto"></div>
-  </div>
 
-  <div class="card">
-    <h2>Global settings</h2>
-    <div class="grid">
-      <div><label>Misc/rain margin loss (dB)</label><input id="misc" type="number" value="2"></div>
-      <div><label>Max EIRP limit (dBm, 0 = none)</label><input id="eirpMax" type="number" value="0"></div>
-      <div><label>Obstacle/clutter height (m)</label><input id="clutter" type="number" value="0"></div>
-      <div><label>k-factor</label><select id="kf"><option value="1.333">4/3 (standard)</option><option value="1">1 (conservative)</option><option value="0.667">2/3 (worst case)</option></select></div>
-      <div><label>Magnetic declination (° , E = +)</label><input id="decl" type="number" step="any" value="0"></div>
+    <div id="pv-link" hidden>
+      <div class="ws-back"><button class="b" data-back>← All sites &amp; links</button></div>
+      <div class="card" id="results" style="display:none">
+        <h2 id="resTitle">Link details</h2>
+        <div id="resWarn"></div>
+        <div class="grid" id="linkCfg" style="margin-bottom:8px"></div>
+        <div class="kv" id="kv"></div>
+        <div class="row"><button class="b" id="alignA">🧭 Align at <span id="alignAName"></span></button><button class="b" id="alignB">🧭 Align at <span id="alignBName"></span></button><button class="b" id="refetch">⛰ Re-fetch terrain</button><button class="b del" id="delSelLink">🗑 Remove link</button></div>
+        <h2 style="margin-top:14px">Path profile</h2>
+        <canvas id="prof" height="260"></canvas>
+        <div class="note">Brown = terrain (incl. earth bulge + clutter), blue = line of sight, dashed = 1st Fresnel zone, yellow = 60 % F1 clearance limit. Red marks = obstruction.</div>
+        <div id="heightAdvice" style="margin-top:8px"></div>
+        <div class="note" id="elevStatus"></div>
+      </div>
     </div>
-    <div class="note">Declination converts true bearings to compass (magnetic) bearings – look it up for your area (e.g. NOAA "Magnetic Field Calculator"). The DEM terrain ignores buildings and trees: add them as clutter height.</div>
-  </div>
-
-  <div class="card" id="results" style="display:none">
-    <h2 id="resTitle">Link details</h2>
-    <div id="resWarn"></div>
-    <div class="kv" id="kv"></div>
-    <div class="row"><button class="b" id="alignA">🧭 Align at <span id="alignAName"></span></button><button class="b" id="alignB">🧭 Align at <span id="alignBName"></span></button><button class="b" id="refetch">⛰ Re-fetch terrain</button></div>
-    <h2 style="margin-top:14px">Path profile</h2>
-    <canvas id="prof" height="260"></canvas>
-    <div class="note">Brown = terrain (incl. earth bulge + clutter), blue = line of sight, dashed = 1st Fresnel zone, yellow = 60 % F1 clearance limit. Red marks = obstruction.</div>
-    <div id="heightAdvice" style="margin-top:8px"></div>
-    <div class="note" id="elevStatus"></div>
-  </div>
+  </aside>
+</div>
 </section>
+
+<!-- radio picker (Design Center style product catalog) -->
+<dialog id="picker">
+  <div class="pk-head">
+    <b id="pkTitle">Add radio</b>
+    <input id="pkSearch" placeholder="Search models, e.g. PowerBeam, LTU, 60 GHz, Mimosa" autocomplete="off">
+    <button class="b" id="pkClose" title="Close">✖</button>
+  </div>
+  <div class="pk-chips" id="pkKinds"></div>
+  <div class="pk-chips" id="pkVendors"></div>
+  <div class="pk-list" id="pkList"></div>
+  <div class="note" style="padding:0 12px 10px">Specs are approximate – check the datasheet. Missing a model? Add it in the <b>Radios</b> tab.</div>
+</dialog>
 
 <!-- ================= RADIO LIBRARY ================= -->
 <section class="tab" id="t-radios">
@@ -92,8 +132,9 @@
       <div><label>Search</label><input id="libSearch" placeholder="e.g. PowerBeam, LTU, 60 GHz"></div>
       <div><label>Family</label><select id="libFamily"></select></div>
     </div>
-    <div class="note">Built-in specs are approximate typical values – confirm on the datasheet. Duplicate a built-in to adjust it, or add your own model.</div>
+    <div class="note">Built-in specs are approximate typical values – confirm on the datasheet. Duplicate a built-in to adjust it, or add your own model. 🗑 on a built-in model hides it from the lists (restore it any time); 🗑 on your own model deletes it.</div>
     <div style="overflow-x:auto;margin-top:8px"><table id="libTable"></table></div>
+    <div class="row"><button class="b" id="libHiddenBtn" style="display:none"></button></div>
   </div>
   <div class="card" id="libFormCard">
     <h2 id="libFormTitle">Add custom radio</h2>
@@ -254,8 +295,22 @@
 <section class="tab" id="t-ai">
   <div class="card">
     <h2>AI field assistant (Claude)</h2>
-    <div class="grid">
-      <div style="grid-column:span 2"><label>Anthropic API key (stored only on this device)</label><input id="apiKey" type="password" placeholder="sk-ant-..."></div>
+    <div class="keybox" id="keyBox">
+      <label for="apiKey" style="font-size:14px;color:var(--txt)"><b>🔑 Anthropic API key</b></label>
+      <div class="row" style="margin-top:6px">
+        <input id="apiKey" type="password" placeholder="Paste your key here: sk-ant-…" autocomplete="off" spellcheck="false" style="flex:1;min-width:200px">
+        <button class="b" id="keyShow" title="Show or hide the key">👁 Show</button>
+        <button class="b p" id="keySave">Save key</button>
+        <button class="b" id="keyCancel" style="display:none">Cancel</button>
+      </div>
+      <div class="note" id="keyMsg"></div>
+      <div class="note">Stored only on this device and sent only to Anthropic. No key yet? Create one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com → API keys</a>.</div>
+    </div>
+    <div class="row" id="keyOk" style="display:none;margin-top:0">
+      <span class="ok"><b>🔑 API key saved</b></span><span class="mut" id="keyMask"></span>
+      <button class="b" id="keyChange">Change key</button><button class="b del" id="keyRemove">Remove key</button>
+    </div>
+    <div class="grid" style="margin-top:8px">
       <div><label>Model</label><select id="model"><option value="claude-opus-5-5">Claude Opus 5.5</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5</option><option value="claude-haiku-5-5">Claude Haiku 5.5</option></select></div>
     </div>
     <div class="note">The assistant automatically sees your current link plan, live sensor readings and the RSSI log. You can attach a photo (dish, feed, obstruction, radio status screen).</div>

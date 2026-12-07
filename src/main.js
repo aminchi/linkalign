@@ -6,7 +6,7 @@ import shadowUrl from "leaflet/dist/images/marker-shadow.png";
 import { Capacitor } from "@capacitor/core";
 import { Geolocation } from "@capacitor/geolocation";
 import "./style.css";
-import { BUILTIN_RADIOS, allRadios, radioById, customRadios, saveCustomRadios } from "./catalog.js";
+import { BUILTIN_RADIOS, allRadios, radioById, customRadios, saveCustomRadios, hiddenRadios, setRadioHidden } from "./catalog.js";
 import { importDesignFile, projectToKmz, matchRadio } from "./uisp.js";
 import { backend as netBackend, scan as netScan, AirOS } from "./radionet.js";
 import { speech } from "./speech.js";
@@ -60,7 +60,8 @@ sysLight.addEventListener("change", () => themePref === "auto" && applyTheme());
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
   document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("on", s.id === "t-" + b.dataset.tab));
-  if (b.dataset.tab === "plan") setTimeout(() => map.invalidateSize(), 50);
+  document.body.dataset.tab = b.dataset.tab;
+  if (b.dataset.tab === "plan") setTimeout(sizeWorkspace, 50);
 });
 
 // ---------------------------------------------------------------- geometry
@@ -132,11 +133,84 @@ SETTINGS.forEach(k => $(k).addEventListener("change", () => { proj.settings[k] =
 
 // ---------------------------------------------------------------- map
 const map = L.map("map").setView([0, 20], 2);
-L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+// base maps: switch with the layer button at the top right of the map; the choice is remembered
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
+const esriAttr = "Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community";
+// Satellite shows street and place names on top by default, like Google's satellite view.
+const esriLabels = () => [
+  L.tileLayer(`${ESRI}/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 20, maxNativeZoom: 19 }),
+  L.tileLayer(`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 20, maxNativeZoom: 19 }),
+];
+const esriImagery = () => L.tileLayer(`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 20, maxNativeZoom: 19, attribution: esriAttr });
+const BASEMAPS = {
+  "🗺 Street": L.tileLayer(`${ESRI}/World_Street_Map/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 20, maxNativeZoom: 19,
+    attribution: "Map © Esri, HERE, Garmin, USGS, NGA, OpenStreetMap contributors, and the GIS User Community" }),
+  "🛰 Satellite": L.layerGroup([esriImagery(), ...esriLabels()]),
+  "🛰 Satellite (no labels)": L.layerGroup([esriImagery()]),
+  "🗺 OpenStreetMap (detailed)": L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" }),
+  "⛰ Topo": L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", { maxZoom: 17, attribution: "© OpenStreetMap contributors, SRTM | style © OpenTopoMap (CC-BY-SA)" }),
+};
+// choices saved by earlier versions
+const OLD_BASEMAPS = { "🛰 Hybrid": "🛰 Satellite" };
+const savedBase = OLD_BASEMAPS[localStorage.getItem("basemap")] || localStorage.getItem("basemap");
+(BASEMAPS[savedBase] || BASEMAPS["🗺 Street"]).addTo(map);
+L.control.layers(BASEMAPS, null, { position: "topright", collapsed: true }).addTo(map);
+map.on("baselayerchange", e => localStorage.setItem("basemap", e.name));
 const layer = L.layerGroup().addTo(map);
 let addMode = false;
-$("addSiteMode").onclick = () => { addMode = !addMode; $("addSiteMode").textContent = addMode ? "✖ Cancel – tap the map to place" : "➕ Add site (tap map)"; };
-map.on("click", e => { if (!addMode) return; addMode = false; $("addSiteMode").textContent = "➕ Add site (tap map)"; addSite(e.latlng.lat, e.latlng.lng); });
+function setAddMode(on) {
+  addMode = on; $("addSiteMode").textContent = on ? "✖ Cancel" : "➕ Add site"; $("addSiteMode").classList.toggle("on", on);
+  $("gpsStatus").textContent = on ? "Tap the map where the new site goes." : "";
+}
+$("addSiteMode").onclick = () => { setLinkMode(null); setAddMode(!addMode); };
+map.on("click", e => { if (!addMode) return; setAddMode(false); addSite(e.latlng.lat, e.latlng.lng); });
+// right-click (long-press on phones) on the map: add a site there
+map.on("contextmenu", e => {
+  const box = document.createElement("div");
+  box.innerHTML = `<span class="mut">${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}</span><div class="row"><button class="b p">➕ Add site here</button></div>`;
+  box.querySelector("button").onclick = () => { map.closePopup(); addSite(e.latlng.lat, e.latlng.lng); };
+  L.popup().setLatLng(e.latlng).setContent(box).openOn(map);
+});
+
+// link mode: tap a site, then another site, to link them
+let linkMode = null; // null | { from: siteId | null }
+function setLinkMode(m) {
+  linkMode = m;
+  $("linkMode").textContent = m ? "✖ Cancel linking" : "🔗 Link sites"; $("linkMode").classList.toggle("on", !!m);
+  if (m) setAddMode(false);
+  $("gpsStatus").textContent = !m ? "" : m.from ? `Linking from ${proj.sites.find(s => s.id === m.from)?.name}: now tap the other site.` : "Tap the first site of the link.";
+  drawMap();
+}
+$("linkMode").onclick = () => {
+  if (linkMode) return setLinkMode(null);
+  if (proj.sites.length < 2) { $("gpsStatus").textContent = "Add at least two sites first."; return; }
+  setLinkMode({ from: null });
+};
+addEventListener("keydown", e => { if (e.key === "Escape" && linkMode) setLinkMode(null); });
+let statusTimer = null;
+function flashStatus(msg) { $("gpsStatus").textContent = msg; clearTimeout(statusTimer); statusTimer = setTimeout(() => { if ($("gpsStatus").textContent === msg) $("gpsStatus").textContent = ""; }, 6000); }
+function siteTapped(s) {
+  if (!linkMode) return selectSite(s.id);
+  if (!linkMode.from) return setLinkMode({ from: s.id });
+  if (linkMode.from === s.id) return setLinkMode({ from: null }); // tapped the same site again: start over
+  const a = proj.sites.find(x => x.id === linkMode.from), pair = pickRadioPair(a, s);
+  if (!pair) { setLinkMode(null); flashStatus(a.radios.length && s.radios.length ? `Every radio pair between ${a.name} and ${s.name} is already linked. Add a radio to a site for another link.` : "Both sites need a radio. Add one in the site list."); return; }
+  setLinkMode(null);
+  const res = createLink(pair[0].id, pair[1].id);
+  flashStatus(typeof res === "string" ? res : `Linked ${radioLabel(pair[0].id)} ↔ ${radioLabel(pair[1].id)}.`);
+}
+// best pair of radios for a new link between two sites: same family, not yet linked, both PtP
+function pickRadioPair(sa, sb) {
+  const linked = new Set(proj.links.flatMap(l => [l.a, l.b]));
+  let best = null, score = -1;
+  for (const ra of sa.radios) for (const rb of sb.radios) {
+    if (proj.links.some(l => (l.a === ra.id && l.b === rb.id) || (l.a === rb.id && l.b === ra.id))) continue;
+    const ma = radioById(ra.model), mb = radioById(rb.model);
+    const sc = (ma.family === mb.family ? 4 : 0) + !linked.has(ra.id) + !linked.has(rb.id) + (ma.kind === "ptp" && mb.kind === "ptp");
+    if (sc > score) { score = sc; best = [ra, rb]; }
+  }
+  return best;
+}
 $("fitMap").onclick = () => fitMap();
 function fitMap() {
   const pts = proj.sites.map(s => [s.lat, s.lon]);
@@ -156,14 +230,14 @@ function drawMap() {
     const a = findRadio(l.a), b = findRadio(l.b); if (!a || !b) continue;
     const r = results[l.id];
     L.polyline([[a.site.lat, a.site.lon], [b.site.lat, b.site.lon]], { color: linkColor(r), weight: l.id === selLink ? 6 : 4, dashArray: r && r.hasTerrain ? null : "6 6" })
-      .addTo(layer).on("click", () => selectLink(l.id))
+      .addTo(layer).on("click", e => { L.DomEvent.stopPropagation(e); linkPopup(l, e.latlng); })
       .bindTooltip(r && !r.error ? `${(r.D / 1000).toFixed(2)} km · ${f1(r.cap.tput, 0)} Mbps` : "link");
   }
   for (const s of proj.sites) {
     L.marker([s.lat, s.lon], { draggable: true }).addTo(layer)
-      .bindTooltip(esc(s.name), { permanent: true, direction: "top", offset: [0, -30] })
+      .bindTooltip((linkMode?.from === s.id ? "🔗 " : "") + esc(s.name), { permanent: true, direction: "top", offset: [0, -30], className: s.id === selSite ? "tt-sel" : "" })
       .on("dragend", ev => { const p = ev.target.getLatLng(); moveSite(s, p.lat, p.lng); })
-      .on("click", () => document.querySelector(`[data-sitecard="${s.id}"]`)?.scrollIntoView({ behavior: "smooth" }));
+      .on("click", () => siteTapped(s));
   }
 }
 
@@ -197,8 +271,8 @@ async function ensureTerrain(link, force) {
 function addSite(lat, lon) {
   const s = { id: uid(), name: `Site ${proj.sites.length + 1}`, lat: +lat.toFixed(6), lon: +lon.toFixed(6), gnd: null, radios: [] };
   s.radios.push({ id: uid(), model: BUILTIN_RADIOS[0].id, label: "", h: 15, tx: BUILTIN_RADIOS[0].tx, cable: 0 });
-  proj.sites.push(s); persist(); fetchGround(s); renderAll(); fitMap();
-  setTimeout(() => document.querySelector(`[data-sitecard="${s.id}"]`)?.scrollIntoView({ behavior: "smooth" }), 100);
+  proj.sites.push(s); persist(); fetchGround(s); selectSite(s.id);
+  if (!map.getBounds().contains([s.lat, s.lon])) fitMap();
 }
 function moveSite(s, lat, lon, loc = null) { s.lat = +lat.toFixed(6); s.lon = +lon.toFixed(6); s.gnd = null; s.loc = loc; persist(); fetchGround(s); renderAll(); }
 function deleteSite(sid) {
@@ -207,7 +281,9 @@ function deleteSite(sid) {
   const n = proj.links.filter(l => ids.has(l.a) || ids.has(l.b)).length;
   if (!confirm(`Delete ${s.name}${n ? ` and its ${n} link(s)` : ""}?`)) return;
   proj.links = proj.links.filter(l => !ids.has(l.a) && !ids.has(l.b));
-  proj.sites = proj.sites.filter(x => x !== s); persist(); renderAll();
+  proj.sites = proj.sites.filter(x => x !== s); persist();
+  if (selSite === sid) selSite = null;
+  showPanel("overview"); renderAll();
 }
 function deleteRadio(rid) {
   const n = proj.links.filter(l => l.a === rid || l.b === rid).length;
@@ -216,16 +292,14 @@ function deleteRadio(rid) {
   for (const s of proj.sites) s.radios = s.radios.filter(r => r.id !== rid);
   persist(); renderAll();
 }
-function modelOptions(sel) {
-  const groups = {};
-  for (const r of allRadios()) (groups[`${r.vendor} · ${r.family}`] ||= []).push(r);
-  return Object.entries(groups).map(([g, rs]) => `<optgroup label="${esc(g)}">` +
-    rs.map(r => `<option value="${esc(r.id)}" ${r.id === sel ? "selected" : ""}>${esc(r.name)}${r.custom ? " ★" : ""} (${r.gain} dBi)</option>`).join("") + "</optgroup>").join("");
-}
+const KIND_ICON = { ptp: "📡", sector: "📶", cpe: "🏠" };
 function renderSites() {
-  if (!proj.sites.length) { $("siteList").innerHTML = `<div class="mut">No sites yet. Tap <b>➕ Add site</b> and then the map, or add one at your GPS position.</div>`; return; }
-  $("siteList").innerHTML = proj.sites.map(s => `
+  const one = proj.sites.find(s => s.id === selSite);
+  renderSiteLinks(one);
+  if (!one) { $("siteList").innerHTML = ""; return; }
+  $("siteList").innerHTML = [one].map(s => `
   <div class="site" data-sitecard="${s.id}">
+    <h2 style="margin:0 0 8px">${esc(s.name)}</h2>
     <div class="grid">
       <div><label>Site name</label><input data-s="${s.id}" data-f="name" value="${esc(s.name)}"></div>
       <div><label>Latitude</label><input data-s="${s.id}" data-f="lat" type="number" step="any" value="${s.lat}"></div>
@@ -233,11 +307,13 @@ function renderSites() {
       <div><label>Ground elev. (m AMSL)</label><input data-s="${s.id}" data-f="gnd" type="number" step="any" value="${s.gnd ?? ""}" placeholder="auto…"></div>
     </div>
     ${s.loc ? `<div class="note">📍 Position from ${esc(s.loc.src)}${s.loc.acc ? ` (±${s.loc.acc} m)` : ""}, ${esc((s.loc.at || "").slice(0, 10))}</div>` : ""}
-    <div class="row"><button class="b" data-act="gps" data-s="${s.id}">📍 GPS fix</button><button class="b" data-act="avg" data-s="${s.id}">⏱ Avg GPS 30 s</button><button class="b" data-act="addRadio" data-s="${s.id}">➕ Add radio</button><button class="b del" data-act="delSite" data-s="${s.id}">🗑 Delete site</button></div>
+    <div class="row"><button class="b" data-act="gps" data-s="${s.id}">📍 GPS fix</button><button class="b" data-act="avg" data-s="${s.id}">⏱ Avg GPS 30 s</button><button class="b del" data-act="delSite" data-s="${s.id}">🗑 Delete site</button></div>
+    <div class="row" style="justify-content:space-between;margin-top:12px"><b>Radios (${s.radios.length})</b><button class="b p" data-act="addRadio" data-s="${s.id}">➕ Add radio</button></div>
+    ${s.radios.length ? "" : `<div class="note">No radios on this site. Add one to link it.</div>`}
     ${s.radios.map(r => { const m = radioById(r.model); return `
     <div class="radio">
       <div class="grid">
-        <div style="grid-column:span 2"><label>Radio model</label><select data-r="${r.id}" data-f="model">${modelOptions(r.model)}</select></div>
+        <div style="grid-column:1/-1"><label>Radio model (tap to change)</label><button class="model" data-act="model" data-r="${r.id}">${KIND_ICON[m.kind] || "📻"} <b>${esc(m.name)}</b> <span class="mut">· ${esc(m.vendor)} · ${m.gain} dBi</span> ▾</button></div>
         <div><label>Label (optional)</label><input data-r="${r.id}" data-f="label" value="${esc(r.label)}" placeholder="e.g. Backhaul north"></div>
         <div><label>Height (m AGL)</label><input data-r="${r.id}" data-f="h" type="number" step="any" value="${r.h}"></div>
         <div><label>Tx power (dBm, max ${m.tx})</label><input data-r="${r.id}" data-f="tx" type="number" step="any" value="${r.tx}"></div>
@@ -269,7 +345,9 @@ $("siteList").addEventListener("click", e => {
   switch (b.dataset.act) {
     case "gps": gpsOnce((la, lo) => moveSite(s, la, lo)); break;
     case "avg": gpsAverage((la, lo) => moveSite(s, la, lo)); break;
-    case "addRadio": { const m = BUILTIN_RADIOS[0]; s.radios.push({ id: uid(), model: m.id, label: "", h: 15, tx: m.tx, cable: 0 }); persist(); renderAll(); break; }
+    case "addRadio": openPicker({ title: `Add a radio to ${s.name}`, onPick: m => { s.radios.push({ id: uid(), model: m.id, label: "", h: 15, tx: m.tx, cable: 0 }); persist(); renderAll(); } }); break;
+    case "model": { const { radio } = findRadio(b.dataset.r);
+      openPicker({ title: "Change radio model", current: radio.model, onPick: m => { radio.model = m.id; radio.tx = Math.min(radio.tx, m.tx); if (radio.tx <= 0) radio.tx = m.tx; persist(); renderAll(); } }); break; }
     case "delSite": deleteSite(s.id); break;
     case "delRadio": deleteRadio(b.dataset.r); break;
   }
@@ -321,44 +399,60 @@ function renderLinkSelects() {
 }
 $("lnkA").onchange = renderLinkSelects;
 const commonWidths = (ma, mb) => ma.widths.filter(w => mb.widths.includes(w));
-$("lnkAdd").onclick = () => {
-  const a = $("lnkA").value, b = $("lnkB").value;
-  if (!a || !b) return alert("Add at least two sites with radios first.");
+// returns the new link, or an error message
+function createLink(a, b) {
+  if (!a || !b) return "Add at least two sites with radios first.";
   const A = findRadio(a), B = findRadio(b);
-  if (A.site === B.site) return alert("Both radios are on the same site – pick radios on two different sites.");
-  if (proj.links.some(l => (l.a === a && l.b === b) || (l.a === b && l.b === a))) return alert("These radios are already linked.");
+  if (A.site === B.site) return "Both radios are on the same site – pick radios on two different sites.";
+  if (proj.links.some(l => (l.a === a && l.b === b) || (l.a === b && l.b === a))) return "These radios are already linked.";
   const ws = commonWidths(A.model, B.model), all = ws.length ? ws : A.model.widths;
   const link = { id: uid(), a, b, freq: A.model.fDef, bw: all.includes(20) ? 20 : all[0] };
   proj.links.push(link); persist(); selLink = link.id; renderAll(); ensureTerrain(link);
-};
+  return link;
+}
+function removeLink(id, ask = true) {
+  const l = proj.links.find(x => x.id === id); if (!l) return;
+  if (ask && !confirm(`Remove the link ${radioLabel(l.a)} ↔ ${radioLabel(l.b)}?`)) return;
+  proj.links = proj.links.filter(x => x.id !== id);
+  if (selLink === id) selLink = null;
+  map.closePopup(); persist(); renderAll();
+}
+function linkPopup(l, at) {
+  const r = results[l.id], box = document.createElement("div");
+  box.innerHTML = `<b>${esc(radioLabel(l.a))}</b><br>↔ <b>${esc(radioLabel(l.b))}</b><br>` +
+    (r && !r.error ? `<span class="mut">${(r.D / 1000).toFixed(2)} km · RSSI ${f1(Math.min(r.rssiAB, r.rssiBA))} dBm · ~${f1(r.cap.tput, 0)} Mbps</span>` : "") +
+    `<div class="row"><button class="b" data-p="det">Details</button><button class="b del" data-p="del">🗑 Remove link</button></div>`;
+  box.querySelector('[data-p="det"]').onclick = () => { map.closePopup(); selectLink(l.id); };
+  box.querySelector('[data-p="del"]').onclick = () => removeLink(l.id);
+  L.popup({ minWidth: 220 }).setLatLng(at).setContent(box).openOn(map);
+}
+$("lnkAdd").onclick = () => { const r = createLink($("lnkA").value, $("lnkB").value); if (typeof r === "string") alert(r); };
+$("delSelLink").onclick = () => selLink && removeLink(selLink);
 function renderLinks() {
-  if (!proj.links.length) { $("linkList").innerHTML = `<div class="mut">No links yet.</div>`; return; }
-  $("linkList").innerHTML = `<table><tr><th></th><th>Link</th><th>Dist.</th><th>RSSI</th><th>Mbps</th><th>Freq GHz</th><th>Width</th><th></th></tr>` +
-    proj.links.map(l => {
-      const r = results[l.id], A = findRadio(l.a), B = findRadio(l.b);
-      const ws = A && B ? (commonWidths(A.model, B.model).length ? commonWidths(A.model, B.model) : A.model.widths) : [l.bw];
-      return `<tr class="${l.id === selLink ? "sel" : ""}" data-link="${l.id}">
-        <td><span class="dot" style="background:${linkColor(r)}"></span></td>
-        <td><a href="#" data-act="sel">${esc(radioLabel(l.a))}<br>↔ ${esc(radioLabel(l.b))}</a></td>
-        <td>${r && !r.error ? (r.D / 1000).toFixed(2) + " km" : "–"}</td>
-        <td>${r && !r.error ? f1(Math.min(r.rssiAB, r.rssiBA)) : "–"}</td>
-        <td>${r && !r.error ? f1(r.cap.tput, 0) : "–"}</td>
-        <td><input data-lf="freq" type="number" step="any" value="${l.freq}" style="width:80px"></td>
-        <td><select data-lf="bw" style="width:auto">${ws.map(w => `<option ${w == l.bw ? "selected" : ""}>${w}</option>`).join("")}</select></td>
-        <td><button class="b del" data-act="delLink" style="padding:4px 8px">🗑</button></td></tr>`;
-    }).join("") + "</table>";
+  if (!proj.links.length) { $("linkList").innerHTML = `<div class="mut">No links yet. Press <b>🔗 Link sites</b> on the map and tap two sites.</div>`; return; }
+  $("linkList").innerHTML = proj.links.map(l => {
+    const r = results[l.id], ok = r && !r.error;
+    return `<div class="si${l.id === selLink ? " on" : ""}" data-link="${l.id}" data-act="sel"><span class="dot" style="background:${linkColor(r)}"></span>
+      <b style="font-weight:600">${esc(radioLabel(l.a))}<br><span class="mut">↔</span> ${esc(radioLabel(l.b))}</b>
+      <span class="mut" style="text-align:right">${ok ? `${(r.D / 1000).toFixed(2)} km<br>${f1(r.cap.tput, 0)} Mbps` : "–"}</span>
+      <button class="b del" data-act="delLink" title="Remove link" style="padding:4px 8px">🗑</button></div>`;
+  }).join("");
 }
 $("linkList").addEventListener("click", e => {
   const row = e.target.closest("[data-link]"), act = e.target.closest("[data-act]")?.dataset.act; if (!row || !act) return;
   e.preventDefault();
   if (act === "sel") selectLink(row.dataset.link);
-  if (act === "delLink" && confirm("Delete this link?")) { proj.links = proj.links.filter(l => l.id !== row.dataset.link); if (selLink === row.dataset.link) selLink = null; persist(); renderAll(); }
+  if (act === "delLink") removeLink(row.dataset.link);
+});
+$("linkCfg").addEventListener("change", e => {
+  const f = e.target.dataset.lf, l = proj.links.find(x => x.id === selLink); if (!f || !l) return;
+  l[f] = +e.target.value; e.target.blur(); persist(); refresh();
 });
 $("linkList").addEventListener("change", e => {
   const row = e.target.closest("[data-link]"), f = e.target.dataset.lf; if (!row || !f) return;
   const l = proj.links.find(x => x.id === row.dataset.link); l[f] = +e.target.value; persist(); refresh();
 });
-function selectLink(id) { selLink = id; refresh(); ensureTerrain(proj.links.find(l => l.id === id)); $("results").scrollIntoView({ behavior: "smooth" }); }
+function selectLink(id) { selLink = id; selSite = null; showPanel("link"); refresh(); ensureTerrain(proj.links.find(l => l.id === id)); }
 
 // ---------------------------------------------------------------- per-link calculation
 function calcLink(l) {
@@ -437,6 +531,10 @@ function renderDetails() {
     ["Worst clearance", r.worst ? `<span class="${good(r.worst.clr, 0.6, 0)}">${f1(r.worst.clr * 100, 0)} % F1 @ ${(r.worst.d / 1000).toFixed(2)} km</span>` : "–"],
   ];
   $("kv").innerHTML = items.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("");
+  const lk = proj.links.find(x => x.id === selLink), cw = commonWidths(r.A.model, r.B.model), ws = cw.length ? cw : r.A.model.widths;
+  if (document.activeElement?.closest("#linkCfg") == null)
+    $("linkCfg").innerHTML = `<div><label>Frequency (GHz)</label><input data-lf="freq" type="number" step="any" value="${lk.freq}"></div>
+      <div><label>Channel width (MHz)</label><select data-lf="bw">${ws.map(w => `<option ${w == lk.bw ? "selected" : ""}>${w}</option>`).join("")}</select></div>`;
   $("heightAdvice").innerHTML = r.needBoth > 0
     ? `<div class="bad">⚠ Path does not have 60 % Fresnel clearance${r.hasTerrain ? "" : " (end points only – terrain not loaded yet)"}.</div>
        <div>Raise <b>both</b> radios by <b>${f1(r.needBoth)} m</b>, or only ${nA} by <b>${f1(r.needA)} m</b>, or only ${nB} by <b>${f1(r.needB)} m</b>.</div>`
@@ -471,9 +569,86 @@ addEventListener("resize", () => renderDetails());
 function refresh() {
   results = Object.fromEntries(proj.links.map(l => [l.id, calcLink(l)]));
   if (selLink && !results[selLink]) selLink = null;
-  drawMap(); renderLinks(); renderDetails(); renderAlignOptions();
+  drawMap(); renderLinks(); renderDetails(); renderAlignOptions(); renderSiteIndex(); renderSiteLinks(proj.sites.find(s => s.id === selSite));
 }
 function renderAll() { renderSites(); renderLinkSelects(); refresh(); }
+
+// ---------------------------------------------------------------- side panel (overview / site / link) – Design Center style
+let selSite = null;
+function showPanel(view) {
+  for (const v of ["overview", "site", "link"]) $("pv-" + v).hidden = v !== view;
+  $("panel").scrollTop = 0;
+  if (view !== "overview" && innerWidth <= 860) $("panel").scrollIntoView({ behavior: "smooth" }); // phones: panel is under the map
+}
+function selectSite(id) { selSite = id; selLink = null; showPanel("site"); renderAll(); }
+function backToOverview() { selSite = null; selLink = null; showPanel("overview"); renderAll(); }
+document.querySelectorAll("[data-back]").forEach(b => b.onclick = backToOverview);
+addEventListener("keydown", e => { if (e.key === "Escape" && !linkMode && !addMode && !$("picker").open && (selSite || selLink)) backToOverview(); });
+
+function renderSiteIndex() {
+  $("siteCount").textContent = proj.sites.length ? `(${proj.sites.length})` : "";
+  $("linkCount").textContent = proj.links.length ? `(${proj.links.length})` : "";
+  $("siteIndex").innerHTML = proj.sites.length ? proj.sites.map(s => {
+    const ids = new Set(s.radios.map(r => r.id)), n = proj.links.filter(l => ids.has(l.a) || ids.has(l.b)).length;
+    return `<div class="si" data-site="${s.id}"><span>📍</span><b>${esc(s.name)}</b><span class="mut">${s.radios.length} radio${s.radios.length === 1 ? "" : "s"} · ${n} link${n === 1 ? "" : "s"}</span><span>›</span></div>`;
+  }).join("") : `<div class="mut">No sites yet. Press <b>➕ Add site</b> on the map and tap where the site goes, or right-click the map.</div>`;
+}
+$("siteIndex").addEventListener("click", e => { const d = e.target.closest("[data-site]"); if (d) { selectSite(d.dataset.site); const s = proj.sites.find(x => x.id === d.dataset.site); map.panTo([s.lat, s.lon]); } });
+
+// links of the selected site, with remove and "link to another site"
+function renderSiteLinks(s) {
+  if (!s) { $("siteLinks").innerHTML = ""; return; }
+  const ids = new Set(s.radios.map(r => r.id)), ls = proj.links.filter(l => ids.has(l.a) || ids.has(l.b));
+  $("siteLinks").innerHTML = `<div class="card" style="margin-top:10px"><h2>Links from ${esc(s.name)} (${ls.length})</h2>` +
+    ls.map(l => { const r = results[l.id], other = ids.has(l.a) ? l.b : l.a;
+      return `<div class="si" data-link="${l.id}"><span class="dot" style="background:${linkColor(r)}"></span><b>↔ ${esc(radioLabel(other))}</b>
+        <span class="mut">${r && !r.error ? (r.D / 1000).toFixed(2) + " km" : ""}</span><button class="b del" data-act="rm" title="Remove link">🗑</button></div>`; }).join("") +
+    `<div class="row"><button class="b p" data-act="linkFrom">🔗 Link to another site</button></div></div>`;
+}
+$("siteLinks").addEventListener("click", e => {
+  const act = e.target.closest("[data-act]")?.dataset.act, row = e.target.closest("[data-link]");
+  if (act === "linkFrom") { setLinkMode({ from: selSite }); return; }
+  if (act === "rm" && row) { removeLink(row.dataset.link); return; }
+  if (row) selectLink(row.dataset.link);
+});
+
+// workspace fills the window between header and bottom bar
+function sizeWorkspace() {
+  const h = innerHeight - document.querySelector("header").offsetHeight - document.querySelector("nav").offsetHeight;
+  document.documentElement.style.setProperty("--ws-h", Math.max(360, h) + "px");
+  map.invalidateSize();
+}
+addEventListener("resize", sizeWorkspace);
+
+// ---------------------------------------------------------------- radio picker (product catalog)
+const PK_KINDS = { "": "All", ptp: "📡 Backhaul / PtP", sector: "📶 Sector / AP", cpe: "🏠 Client / CPE", mmw: "⚡ 24–60 GHz" };
+let pk = { kind: "", vendor: "", onPick: null, current: null };
+function openPicker({ title, current = null, onPick }) {
+  pk = { kind: pk.kind, vendor: pk.vendor, onPick, current };
+  $("pkTitle").textContent = title; $("pkSearch").value = "";
+  $("picker").showModal(); renderPicker(); $("pkSearch").focus();
+}
+function renderPicker() {
+  const all = allRadios(), vendors = [...new Set(all.map(r => r.vendor))];
+  $("pkKinds").innerHTML = Object.entries(PK_KINDS).map(([k, t]) => `<button data-kind="${k}" class="${pk.kind === k ? "on" : ""}">${t}</button>`).join("");
+  $("pkVendors").innerHTML = [["", "All vendors"], ...vendors.map(v => [v, v])].map(([v, t]) => `<button data-vendor="${esc(v)}" class="${pk.vendor === v ? "on" : ""}">${esc(t)}</button>`).join("");
+  const words = $("pkSearch").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = all.filter(r => (!pk.vendor || r.vendor === pk.vendor) &&
+      (!pk.kind || (pk.kind === "mmw" ? r.fDef >= 20 : r.kind === pk.kind)) &&
+      words.every(w => `${r.vendor} ${r.name} ${r.family} ${r.fMin}-${r.fMax} ghz ${r.kind} ${r.gain}dbi`.toLowerCase().includes(w)))
+    .sort((a, b) => (a.id === pk.current ? -1 : b.id === pk.current ? 1 : 0) || a.vendor.localeCompare(b.vendor) || a.family.localeCompare(b.family) || b.gain - a.gain);
+  $("pkList").innerHTML = list.length ? list.map(r => `<button class="pk-item${r.id === pk.current ? " cur" : ""}" data-id="${esc(r.id)}">
+      <span class="k">${KIND_ICON[r.kind] || "📻"}</span><b>${esc(r.name)}</b>${r.custom ? ' <span class="tag">custom</span>' : ""}
+      <small>${esc(r.vendor)} · ${esc(r.family)}</small><small>${r.fMin}–${r.fMax} GHz · ${r.gain} dBi · ${r.beam}° · ${r.tx} dBm</small></button>`).join("")
+    : `<div class="mut">No model matches. Clear the search or filters, or add your own in the Radios tab.</div>`;
+}
+$("pkSearch").oninput = renderPicker;
+$("pkKinds").onclick = e => { const b = e.target.closest("[data-kind]"); if (b) { pk.kind = b.dataset.kind; renderPicker(); } };
+$("pkVendors").onclick = e => { const b = e.target.closest("[data-vendor]"); if (b) { pk.vendor = b.dataset.vendor; renderPicker(); } };
+$("pkList").onclick = e => { const b = e.target.closest("[data-id]"); if (!b) return; const m = radioById(b.dataset.id), cb = pk.onPick; $("picker").close(); cb?.(m); };
+$("pkSearch").addEventListener("keydown", e => { if (e.key === "Enter") $("pkList").querySelector("[data-id]")?.click(); });
+$("pkClose").onclick = () => $("picker").close();
+$("picker").addEventListener("click", e => { if (e.target === $("picker")) $("picker").close(); }); // click outside
 
 // ---------------------------------------------------------------- projects: save / load / export / import
 const projects = () => JSON.parse(localStorage.getItem("projects") || "{}");
@@ -533,8 +708,11 @@ $("uispExport").onclick = () => {
 
 // ---------------------------------------------------------------- radio library tab
 let editingId = null;
+let showHidden = false;
 function renderLibrary() {
-  const all = allRadios(), q = $("libSearch").value.toLowerCase(), fam = $("libFamily").value;
+  const hidden = hiddenRadios(), all = allRadios(showHidden), q = $("libSearch").value.toLowerCase(), fam = $("libFamily").value;
+  $("libHiddenBtn").textContent = showHidden ? "Hide the hidden models" : `Show hidden models (${hidden.size})`;
+  $("libHiddenBtn").style.display = hidden.size || showHidden ? "" : "none";
   const fams = [...new Set(all.map(r => r.family))];
   const cur = $("libFamily").value;
   $("libFamily").innerHTML = `<option value="">All families</option>` + fams.map(f => `<option ${f === cur ? "selected" : ""}>${esc(f)}</option>`).join("");
@@ -542,11 +720,12 @@ function renderLibrary() {
   const used = new Set(proj.sites.flatMap(s => s.radios.map(r => r.model)));
   const rows = all.filter(r => (!fam || r.family === fam) && (!q || `${r.vendor} ${r.name} ${r.family} ${r.fDef}`.toLowerCase().includes(q)));
   $("libTable").innerHTML = `<tr><th>Model</th><th>Family</th><th>Band GHz</th><th>Gain</th><th>Tx</th><th>Beam</th><th>Widths</th><th></th></tr>` + rows.map(r => `
-    <tr><td>${esc(r.name)} ${r.custom ? '<span class="tag">custom</span>' : ""}${used.has(r.id) ? '<span class="tag in">in use</span>' : ""}<br><span class="mut">${esc(r.vendor)} · ${r.kind}</span></td>
+    <tr${hidden.has(r.id) ? ' class="mut" style="opacity:.6"' : ""}><td>${esc(r.name)} ${r.custom ? '<span class="tag">custom</span>' : ""}${used.has(r.id) ? '<span class="tag in">in use</span>' : ""}${hidden.has(r.id) ? '<span class="tag">hidden</span>' : ""}<br><span class="mut">${esc(r.vendor)} · ${r.kind}</span></td>
     <td>${esc(r.family)}</td><td>${r.fMin}–${r.fMax}</td><td>${r.gain} dBi</td><td>${r.tx} dBm</td><td>${r.beam}°</td><td>${r.widths.join("/")}</td>
-    <td style="white-space:nowrap"><button class="b" data-lib="dup" data-id="${esc(r.id)}" title="Duplicate">⧉</button>${r.custom ? ` <button class="b" data-lib="edit" data-id="${esc(r.id)}" title="Edit">✎</button> <button class="b del" data-lib="del" data-id="${esc(r.id)}" title="Delete">🗑</button>` : ""}</td></tr>`).join("");
+    <td style="white-space:nowrap"><button class="b" data-lib="dup" data-id="${esc(r.id)}" title="Duplicate">⧉</button>${r.custom ? ` <button class="b" data-lib="edit" data-id="${esc(r.id)}" title="Edit">✎</button> <button class="b del" data-lib="del" data-id="${esc(r.id)}" title="Delete">🗑</button>` : hidden.has(r.id) ? ` <button class="b" data-lib="unhide" data-id="${esc(r.id)}" title="Show this model again">↺ Restore</button>` : ` <button class="b del" data-lib="hide" data-id="${esc(r.id)}" title="Remove from the lists (can be restored)">🗑</button>`}</td></tr>`).join("");
 }
 $("libSearch").oninput = renderLibrary; $("libFamily").onchange = renderLibrary;
+$("libHiddenBtn").onclick = () => { showHidden = !showHidden; renderLibrary(); };
 const RF = { rfName: "name", rfVendor: "vendor", rfFamily: "family", rfKind: "kind", rfFmin: "fMin", rfFmax: "fMax", rfFdef: "fDef", rfGain: "gain", rfTx: "tx", rfBeam: "beam", rfMod: "maxMod", rfSs: "ss" };
 function fillForm(r, title) {
   for (const [el, k] of Object.entries(RF)) $(el).value = r[k];
@@ -555,7 +734,13 @@ function fillForm(r, title) {
 }
 $("libTable").addEventListener("click", e => {
   const b = e.target.closest("[data-lib]"); if (!b) return;
-  const r = allRadios().find(x => x.id === b.dataset.id);
+  const r = allRadios(true).find(x => x.id === b.dataset.id);
+  if (b.dataset.lib === "hide") {
+    const users = proj.sites.flatMap(s => s.radios).filter(x => x.model === r.id);
+    if (users.length) return alert(`"${r.name}" is used by ${users.length} radio(s) in this project. Change them to another model first.`);
+    setRadioHidden(r.id, true); renderLibrary(); return;
+  }
+  if (b.dataset.lib === "unhide") { setRadioHidden(r.id, false); renderLibrary(); return; }
   if (b.dataset.lib === "dup") { editingId = null; fillForm({ ...r, name: r.name + " (copy)", vendor: r.vendor }, "Add custom radio (copy)"); }
   if (b.dataset.lib === "edit") { editingId = r.id; fillForm(r, "Edit custom radio"); }
   if (b.dataset.lib === "del") {
@@ -608,6 +793,7 @@ function goAlign(id, end) {
 // first render
 loadSettings(); $("projName").value = proj.name || ""; renderProjList(); renderAll();
 if (!selLink && proj.links.length) selLink = proj.links[0].id;
+document.body.dataset.tab = "plan"; sizeWorkspace(); showPanel("overview");
 if (proj.sites.length) { fitMap(); refresh(); proj.links.forEach(l => ensureTerrain(l)); }
 
 // ---------------------------------------------------------------- live alignment (sensors)
@@ -766,8 +952,34 @@ $("dCalc").onclick = () => {
 };
 
 // ---------------------------------------------------------------- AI assistant (Claude)
-$("apiKey").value = localStorage.getItem("ak") || "";
-$("apiKey").onchange = () => localStorage.setItem("ak", $("apiKey").value.trim());
+// API key: a highlighted box while none is saved, a one-line "saved" bar once it is
+const savedKey = () => localStorage.getItem("ak") || "";
+function renderKey(editing = false) {
+  const k = savedKey(), show = editing || !k;
+  $("keyBox").style.display = show ? "block" : "none";
+  $("keyOk").style.display = show ? "none" : "flex";
+  $("keyCancel").style.display = editing && k ? "" : "none";
+  $("keyMask").textContent = k ? `${k.slice(0, 10)}…${k.slice(-4)}` : "";
+  if (show) { $("apiKey").value = editing ? "" : $("apiKey").value; $("apiKey").type = "password"; $("keyShow").textContent = "👁 Show"; }
+}
+function needKey(msg) {
+  renderKey(true); $("keyMsg").innerHTML = `<span class="warn">${esc(msg)}</span>`;
+  $("keyBox").scrollIntoView({ behavior: "smooth", block: "center" }); $("apiKey").focus();
+  $("keyBox").classList.remove("flash"); void $("keyBox").offsetWidth; $("keyBox").classList.add("flash");
+}
+function saveKey() {
+  const k = $("apiKey").value.trim();
+  if (!k) return needKey("Paste your key into the box first."), false;
+  if (!/^sk-ant-/.test(k)) return needKey("That doesn't look like an Anthropic key: they start with sk-ant-."), false;
+  localStorage.setItem("ak", k); $("apiKey").value = ""; $("keyMsg").textContent = ""; renderKey(); return true;
+}
+$("keySave").onclick = saveKey;
+$("apiKey").addEventListener("keydown", e => { if (e.key === "Enter") saveKey(); });
+$("keyShow").onclick = () => { const hid = $("apiKey").type === "password"; $("apiKey").type = hid ? "text" : "password"; $("keyShow").textContent = hid ? "🙈 Hide" : "👁 Show"; };
+$("keyChange").onclick = () => { $("keyMsg").textContent = ""; renderKey(true); $("apiKey").focus(); };
+$("keyCancel").onclick = () => { $("keyMsg").textContent = ""; renderKey(); };
+$("keyRemove").onclick = () => { if (confirm("Remove the saved API key from this device?")) { localStorage.removeItem("ak"); $("keyMsg").textContent = ""; renderKey(); } };
+renderKey();
 let convo = [];
 const SYSTEM = `You are an expert RF field engineer helping a technician plan and align point-to-point microwave radio links (e.g. Ubiquiti airMAX, airFiber, LTU and similar 5/24/60 GHz gear) on a phone in the field.
 Give short, concrete, step-by-step instructions: which way to pan (left/right) or tilt (up/down) and by roughly how many degrees, which end to adjust, what height change is needed, and what to check (polarization, feed horn position, chain balance, side lobes, Fresnel clearance, interference, channel width).
@@ -798,8 +1010,8 @@ const fileToB64 = f => new Promise((ok, err) => { const r = new FileReader(); r.
 
 let Anthropic = null;
 async function ask(text) {
-  const key = $("apiKey").value.trim(); if (!key) return alert("Enter your Anthropic API key first.");
-  localStorage.setItem("ak", key);
+  if ($("apiKey").value.trim() && $("keyBox").style.display !== "none" && !saveKey()) return; // typed but not saved yet
+  const key = savedKey(); if (!key) return needKey("Enter your Anthropic API key to use the assistant.");
   if (!text.trim()) return;
   if (!Anthropic) Anthropic = (await import("@anthropic-ai/sdk")).default;
   const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
@@ -823,7 +1035,8 @@ async function ask(text) {
     if (msg.stop_reason === "max_tokens") out.textContent += "\n[reply truncated]";
   } catch (e) {
     convo.pop();
-    out.textContent = e instanceof Anthropic.AuthenticationError ? "Invalid API key." :
+    if (e instanceof Anthropic.AuthenticationError) needKey("Anthropic rejected this key. Check it was copied completely, or create a new one.");
+    out.textContent = e instanceof Anthropic.AuthenticationError ? "Invalid API key – enter a new one above." :
       e instanceof Anthropic.RateLimitError ? "Rate limited – wait a moment and retry." :
       e instanceof Anthropic.APIError ? `API error ${e.status ?? ""}: ${e.message}` : "Network error: " + e.message;
   } finally { $("ask").disabled = false; }
