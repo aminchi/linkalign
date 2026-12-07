@@ -11,12 +11,12 @@
     "dev": "vite",
     "build": "vite build",
     "desktop": "vite build && electron .",
-    "dist:linux": "vite build && electron-builder --linux",
-    "dist:win": "vite build && electron-builder --win",
+    "dist:linux": "vite build && electron-builder --linux --publish never",
+    "dist:win": "vite build && electron-builder --win --publish never",
     "android:sync": "vite build && cap sync android",
     "android:apk": "vite build && cap sync android && cd android && ./gradlew assembleDebug",
     "ios:sync": "vite build && cap sync ios",
-    "dist:mac": "vite build && electron-builder --mac"
+    "dist:mac": "vite build && electron-builder --mac --publish never"
   },
   "build": {
     "appId": "app.linkalign",
