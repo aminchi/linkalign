@@ -188,7 +188,7 @@ $("linkMode").onclick = () => {
 };
 addEventListener("keydown", e => { if (e.key === "Escape" && linkMode) setLinkMode(null); });
 let statusTimer = null;
-function flashStatus(msg) { $("gpsStatus").textContent = msg; clearTimeout(statusTimer); statusTimer = setTimeout(() => { if ($("gpsStatus").textContent === msg) $("gpsStatus").textContent = ""; }, 6000); }
+function flashStatus(msg, ms = 6000) { $("gpsStatus").textContent = msg; clearTimeout(statusTimer); statusTimer = setTimeout(() => { if ($("gpsStatus").textContent === msg) $("gpsStatus").textContent = ""; }, ms); }
 function siteTapped(s) {
   if (!linkMode) return selectSite(s.id);
   if (!linkMode.from) return setLinkMode({ from: s.id });
@@ -354,25 +354,37 @@ $("siteList").addEventListener("click", e => {
 });
 
 // ---------------------------------------------------------------- GPS
+// GPS errors in plain words, with what to do instead.
+// Desktop: Chromium finds its position only through Google's network location service, which needs a
+// Google API key the app doesn't have, and laptops rarely have a GPS – so there is usually no position.
+const DESKTOP = !!window.linkalignNet;
+function geoErrorText(e) {
+  const code = e?.code ?? (/denied|permission/i.test(e?.message || "") ? 1 : /timeout|timed out/i.test(e?.message || "") ? 3 : 2);
+  const instead = "Instead: tap the map where the site is (or right-click → Add site here), type the coordinates in the site panel, or read the position from a radio (Network tab → connect → Radio location).";
+  if (code === 1) return `Location permission is off for LinkAlign. Allow location in your ${NATIVE ? "phone settings" : "system or browser settings"}, or: ${instead.slice(9)}`;
+  if (code === 3) return "No GPS fix yet (timed out). Go outside or near a window with a clear view of the sky and try again.";
+  if (DESKTOP) return `This computer can't find its own location: it has no GPS, and the desktop app has no location service. ${instead} On site, the Android or iPhone app uses the phone's GPS.`;
+  return `Location unavailable (${e?.message || "no position"}). Turn on location/GPS and try again. ${instead}`;
+}
 async function gpsOnce(done) {
-  if (!geo.available()) return $("gpsStatus").textContent = "Geolocation not available.";
+  if (!geo.available()) return flashStatus(geoErrorText({ code: 2 }), 20000);
   $("gpsStatus").textContent = "Getting GPS fix…";
   try {
     const p = await geo.once({ enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
     $("gpsStatus").innerHTML = `Fix ±${f1(p.coords.accuracy)} m` + (p.coords.altitude != null ? `, GPS altitude ${f1(p.coords.altitude)} m (±${f1(p.coords.altitudeAccuracy)} m)` : "");
     done(p.coords.latitude, p.coords.longitude);
-  } catch (e) { $("gpsStatus").textContent = "GPS error: " + e.message; }
+  } catch (e) { flashStatus(geoErrorText(e), 20000); }
 }
 async function gpsAverage(done, secs = 30, statusId = "gpsStatus") {
   const st = $(statusId);
-  if (!geo.available()) return st.textContent = "Geolocation not available.";
+  if (!geo.available()) return st.textContent = geoErrorText({ code: 2 });
   let sw = 0, sLat = 0, sLon = 0, n = 0, best = 1e9;
   const t0 = Date.now();
   const id = await geo.watch({ enableHighAccuracy: true, maximumAge: 0 }, p => {
     const acc = Math.max(p.coords.accuracy, 1), w = 1 / (acc * acc);
     sw += w; sLat += p.coords.latitude * w; sLon += p.coords.longitude * w; n++; best = Math.min(best, acc);
     st.textContent = `Averaging… ${n} samples, best ±${f1(best)} m, ${Math.max(0, secs - (Date.now() - t0) / 1000).toFixed(0)} s left`;
-  }, e => st.textContent = "GPS error: " + e.message);
+  }, e => st.textContent = geoErrorText(e));
   setTimeout(() => {
     geo.clear(id);
     if (!n) return st.textContent = "No GPS samples received.";
