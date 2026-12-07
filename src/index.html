@@ -186,7 +186,7 @@
       <div><label>Tolerance (°)</label><input id="tol" type="number" step="any" value="1"></div>
     </div>
     <div class="note">Hold the phone <b>upright, flat against the back plate of the radio/dish</b>, screen facing you, so the camera points along the beam. For offset-feed dishes enter the offset angle – the mechanical tilt you see will be corrected.</div>
-    <div class="row"><button class="b p" id="startSens">▶ Start sensors</button><button class="b" id="voiceBtn">🗣 Voice guide: off</button><button class="b" id="beepBtn">🔈 Tone: off</button><button class="b" id="calNow">🎯 Calibrate: I'm aimed correctly now</button><button class="b" id="calReset">Reset cal.</button></div>
+    <div class="row"><button class="b p" id="startSens">▶ Start sensors</button><button class="b" id="helpAlign" title="Ask the AI to diagnose the alignment from the live readings">🆘 Help me align</button><button class="b" id="voiceBtn">🗣 Voice guide: off</button><button class="b" id="beepBtn">🔈 Tone: off</button><button class="b" id="calNow">🎯 Calibrate: I'm aimed correctly now</button><button class="b" id="calReset">Reset cal.</button></div>
   </div>
 
   <div class="note" id="voiceStatus" style="margin:-4px 0 10px"></div>
@@ -194,6 +194,13 @@
   <div class="big">
     <div class="dial"><div class="sub">PAN (left/right)</div><div class="arrow" id="panArrow">·</div><div class="cmd" id="panCmd">–</div><div class="sub" id="panSub"></div></div>
     <div class="dial"><div class="sub">TILT (up/down)</div><div class="arrow" id="tiltArrow">·</div><div class="cmd" id="tiltCmd">–</div><div class="sub" id="tiltSub"></div></div>
+  </div>
+  <div class="card sigm" id="sigMeter" style="margin-top:12px">
+    <div class="sigm-head"><h2>Signal strength</h2><span class="mut" id="sigSrc">–</span><button class="b" id="sigReset" title="Start the peak again">↺ Reset peak</button></div>
+    <div class="sigm-main"><div class="sigm-val" id="sigVal">–</div><div><div class="sigm-label" id="sigLabel">No signal yet</div><div class="mut" id="sigSub">Connect to the radio in the Network tab, or type the RSSI in the peaking log below.</div></div></div>
+    <div class="sigm-bar" id="sigBar"><div class="sigm-peak" id="sigPeak"></div><div class="sigm-mark" id="sigMark"></div><div class="sigm-target" id="sigTarget"></div></div>
+    <div class="sigm-scale"><span id="sigLo"></span><span>🔴 poor</span><span>🟠</span><span>🟡 keep peaking</span><span>🟢 aligned</span><span id="sigHi"></span></div>
+    <div class="note" id="sigFar"></div>
   </div>
   <div class="card" style="margin-top:12px">
     <div class="kv">
@@ -242,7 +249,7 @@
       <div><label>IP address</label><input id="netIp"></div>
     </div>
     <div class="row"><button class="b p" id="netConnect">🔌 Connect</button><button class="b" id="netLoginCancel">Cancel</button><span class="note" id="netLoginStatus" style="margin:0"></span></div>
-    <div class="note">Logs in to the radio's airOS web API over HTTPS (self-signed certificate accepted, local addresses only). The password is kept in memory only.</div>
+    <div class="note">Logs in over HTTPS to airMAX (airOS), airFiber (AF-5X/24/11FX and 5XHD), LTU and Wave radios (self-signed certificate accepted, local addresses only). The password is kept in memory only.</div>
   </div>
 
   <div class="card" id="netLive" style="display:none">
@@ -269,6 +276,7 @@
     <div class="note">Best source first: the radio's own GPS, then the location saved in the radio (System → Location), then your phone's GPS averaged while standing at the radio. <b>Set site</b> moves the site on the map and re-reads its ground height and terrain.</div>
     <div class="row">
       <button class="b p" id="netFeed">🧭 Feed RSSI to Align tab: off</button>
+      <button class="b" id="netHelp" title="Ask the AI to diagnose this link from the radio's live readings">🆘 Help me align</button>
       <button class="b" id="netWeb">↗ Open web UI</button>
       <button class="b del" id="netDisconnect">Disconnect</button>
     </div>
@@ -352,6 +360,8 @@
       <button class="b" data-q="Review my link plan. Is it viable? What would you change (height, antenna, channel width)?">Review plan</button>
       <button class="b" data-q="Look at my RSSI log and live readings. Am I on the main lobe? Which way should I move next?">Am I on the main lobe?</button>
       <button class="b" data-q="My two chains are unbalanced. Walk me through troubleshooting step by step.">Chain imbalance</button>
+      <button class="b" data-q="The signal from the radio I'm connected to is weaker than the plan expects. What is most likely wrong and what should I do, step by step?">Signal weaker than plan</button>
+      <button class="b" data-q="I'm stuck. Look at everything the app knows (plan, live radio readings, sensors, RSSI log) and tell me the single most useful next step.">I'm stuck</button>
     </div>
   </div>
 </section>

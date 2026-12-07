@@ -8,7 +8,7 @@ import { Geolocation } from "@capacitor/geolocation";
 import "./style.css";
 import { BUILTIN_RADIOS, allRadios, radioById, customRadios, saveCustomRadios, hiddenRadios, setRadioHidden } from "./catalog.js";
 import { importDesignFile, projectToKmz, matchRadio } from "./uisp.js";
-import { backend as netBackend, scan as netScan, AirOS } from "./radionet.js";
+import { backend as netBackend, scan as netScan, connectRadio } from "./radionet.js";
 import { speech } from "./speech.js";
 import { usbGps, usbGpsSupported, describePort } from "./usbgps.js";
 
@@ -863,7 +863,70 @@ function syncAlignTarget() {
   $("tAz").value = norm360((end === "a" ? r.azAB : r.azBA) - r.decl).toFixed(1);
   $("tEl").value = (end === "a" ? r.elA : r.elB).toFixed(2);
 }
-$("side").onchange = syncAlignTarget;
+$("side").onchange = () => { syncAlignTarget(); sigPeakV = null; renderSigMeter(); };
+
+// ---------------------------------------------------------------- colour signal meter (Align tab)
+// Colour = how close the signal is to what this link should get: the radio's own "ideal signal" when it
+// reports one, else the plan's expected signal for the end being aligned, else fixed dBm thresholds.
+let sigPeakV = null, sigHist = [], sigFrom = null;
+const SIG_COLORS = { 4: "#1e9e4a", 3: "#7cb342", 2: "#e5c22c", 1: "#e8721c", 0: "#c62828" };
+function sigReading() {
+  if (netSess && netLast?.signal != null) {
+    const s = netLast;
+    return { v: s.signal, chains: s.chains || [], src: `live from ${s.hostname || netSess.host}`, ideal: s.idealSignal ?? null, far: s.remote };
+  }
+  const r0 = parseFloat($("r0").value), r1 = parseFloat($("r1").value);
+  if (isNaN(r0)) return null;
+  const chains = isNaN(r1) ? [r0] : [r0, r1];
+  return { v: chains.length > 1 ? Math.max(...chains) : r0, chains, src: "typed in the peaking log" };
+}
+function renderSigMeter() {
+  const r = sigReading(), show = (id, on) => $(id).style.display = on ? "block" : "none";
+  if (!r) {
+    $("sigVal").textContent = "–"; $("sigLabel").textContent = "No signal yet"; $("sigSrc").textContent = "";
+    $("sigSub").textContent = "Connect to the radio in the Network tab, or type the RSSI in the peaking log below.";
+    $("sigMeter").style.setProperty("--sigc", "#888"); ["sigMark", "sigPeak", "sigTarget"].forEach(id => show(id, false)); $("sigFar").textContent = "";
+    $("sigLo").textContent = $("sigHi").textContent = ""; return;
+  }
+  const v = r.v, now = Date.now(), from = r.src;
+  if (from !== sigFrom) { sigFrom = from; sigPeakV = null; sigHist = []; } // new source: start peak and trend afresh
+  const planExp = alignCtx ? (alignCtx.end === "a" ? alignCtx.res.rssiBA : alignCtx.res.rssiAB) : null;
+  const target = r.ideal ?? planExp, tName = r.ideal != null ? "the radio's ideal signal" : "the plan";
+  // level 0–4 (red → green)
+  let lvl, label, gap = null;
+  if (target != null) {
+    gap = target - v;
+    lvl = gap <= 3 ? 4 : gap <= 6 ? 3 : gap <= 10 ? 2 : gap <= 15 ? 1 : 0;
+    label = ["Poor – probably a side lobe or blocked", "Weak – off the main beam", "Keep peaking", "Nearly there", "Aligned"][lvl];
+  } else {
+    lvl = v >= -55 ? 4 : v >= -62 ? 3 : v >= -70 ? 2 : v >= -78 ? 1 : 0;
+    label = ["Poor", "Weak", "Fair – keep peaking", "Good", "Excellent"][lvl];
+  }
+  if (sigPeakV == null || v > sigPeakV) sigPeakV = v;
+  sigHist.push({ t: now, v }); sigHist = sigHist.filter(h => now - h.t < 6000);
+  const old = sigHist[0], trend = old && now - old.t > 2000 ? v - old.v : 0;
+  // bar scale: 30 dB below the target to 5 dB above it (or −90 … −40 dBm)
+  const hi = target != null ? Math.round(target) + 5 : -40, lo = hi - 35, pos = x => Math.max(0, Math.min(100, (x - lo) / (hi - lo) * 100)) + "%";
+  $("sigMeter").style.setProperty("--sigc", SIG_COLORS[lvl]);
+  $("sigVal").textContent = `${f1(v, 0)} dBm`;
+  $("sigLabel").textContent = label + (trend >= 3 ? "  ↑ rising" : trend <= -3 ? "  ↓ falling" : "");
+  $("sigSrc").textContent = r.src;
+  $("sigSub").textContent = (gap != null ? `${f1(Math.abs(gap), 0)} dB ${gap > 0 ? "below" : "above"} ${tName} (${f1(target, 0)} dBm)` : "No plan target – choose the link end above for a better scale") +
+    ` · peak ${f1(sigPeakV, 0)} dBm` + (sigPeakV - v >= 3 ? ` – now ${f1(sigPeakV - v, 0)} dB below the peak, go back` : "");
+  $("sigMark").style.left = pos(v); $("sigPeak").style.left = pos(sigPeakV); show("sigMark", true); show("sigPeak", sigPeakV - v >= 2);
+  if (target != null) { $("sigTarget").style.left = pos(target); show("sigTarget", true); } else show("sigTarget", false);
+  $("sigLo").textContent = `${lo}`; $("sigHi").textContent = `${hi} dBm`;
+  const notes = [];
+  if (r.chains.length > 1 && Math.abs(r.chains[0] - r.chains[1]) > 5) notes.push(`⚠ Chains ${r.chains.map(c => f1(c, 0)).join(" / ")} dBm are ${f1(Math.abs(r.chains[0] - r.chains[1]), 0)} dB apart: check polarization, feed and connectors.`);
+  else if (r.chains.length > 1) notes.push(`Chains ${r.chains.map(c => f1(c, 0)).join(" / ")} dBm`);
+  if (r.far?.signal != null) notes.push(`Far end receives ${f1(r.far.signal, 0)} dBm.`);
+  $("sigFar").textContent = notes.join(" · ");
+  if (lvl === 4 && $("sigMeter").dataset.lvl !== "4") { $("sigMeter").classList.remove("flash"); void $("sigMeter").offsetWidth; $("sigMeter").classList.add("flash"); }
+  $("sigMeter").dataset.lvl = lvl;
+}
+$("sigReset").onclick = () => { sigPeakV = null; sigHist = []; renderSigMeter(); };
+["r0", "r1"].forEach(id => $(id).addEventListener("input", () => { if (!netSess) renderSigMeter(); }));
+setTimeout(renderSigMeter); // after the network state below is declared
 function goAlign(id, end) {
   if (!id) return; $("side").value = `${id}|${end}`; syncAlignTarget();
   document.querySelector('[data-tab="align"]').click(); scrollTo(0, 0);
@@ -1062,6 +1125,7 @@ renderKey();
 let convo = [];
 const SYSTEM = `You are an expert RF field engineer helping a technician plan and align point-to-point microwave radio links (e.g. Ubiquiti airMAX, airFiber, LTU and similar 5/24/60 GHz gear) on a phone in the field.
 Give short, concrete, step-by-step instructions: which way to pan (left/right) or tilt (up/down) and by roughly how many degrees, which end to adjust, what height change is needed, and what to check (polarization, feed horn position, chain balance, side lobes, Fresnel clearance, interference, channel width).
+When live_radio is present, the user is connected to a real radio: compare its measured signals with plan_for_this_link (expected_signal_*) and with radio_ideal_signal_dbm when given. Within ~5 dB is aligned; 5–10 dB weaker means keep peaking; more than ~10 dB weaker usually means a side lobe, an obstruction (trees, buildings, terrain), wrong polarization/feed, or a plan that doesn't match the hardware (wrong model, antenna, height or Tx power – say so if the models or channel differ). Chains more than ~5 dB apart point to polarization, feed or connector problems. A far end much weaker than this end points to the far end's aim or Tx power. Use signal_history_last_60s to tell whether recent moves made it better or worse, and measured_distance_m vs planned_distance_km to catch a wrong site. Say which end to adjust first (usually one end at a time, the end with the worse signal-to-ideal gap), which way and by about how much.
 Each user message includes a JSON block of the app's current data (the network design: sites, radios and links with their calculations, the selected link, live sensor readings, RSSI log). Radio specs in the app are approximate unless the user added them. Use it, and say when a figure looks wrong or missing. Phone compass readings near steel towers can be off by 5-20 degrees: prefer RSSI peaking for fine alignment. Mention safety (working at height, RF exposure near the antenna) when relevant. Be concise; use short lists.`;
 
 function appContext() {
@@ -1082,6 +1146,34 @@ function appContext() {
     live_alignment: { link_end: $("side").selectedOptions[0]?.text || null, target_az_mag: $("tAz").value, target_tilt: $("tEl").value,
       heading_now: R(sens.head), tilt_now: R(sens.el, 2), roll: R(sens.roll), dish_offset_deg: $("offAng").value },
     rssi_log: rlog.slice(-30).map(r => ({ az: R(r.az), tilt: R(r.el, 2), chain0: r.r0, chain1: r.r1 })),
+    live_radio: liveRadioContext(R),
+  };
+}
+// the radio the app is connected to (Network tab): its own readings, the plan's prediction for that link,
+// and the last minute of signal readings – what's needed to diagnose a bad alignment
+function liveRadioContext(R) {
+  if (!netSess || !netLast) return null;
+  const s = netLast, now = Date.now();
+  const rid = $("pmRadio").value, here = rid ? findRadio(rid) : null, l = proj.links.find(x => x.id === $("pmLink").value);
+  let plan = null;
+  if (here && l) {
+    const res = results[l.id], far = findRadio(l.a === rid ? l.b : l.a);
+    if (res && !res.error) plan = { link: `${radioLabel(l.a)} <-> ${radioLabel(l.b)}`, this_radio_is_at: here.site.name, far_end_at: far?.site.name,
+      plan_models: { this_end: here.model.name, far_end: far?.model.name }, plan_freq_ghz: l.freq, plan_channel_mhz: l.bw,
+      expected_signal_this_end_dbm: R(l.a === rid ? res.rssiBA : res.rssiAB), expected_signal_far_end_dbm: R(l.a === rid ? res.rssiAB : res.rssiBA),
+      planned_distance_km: R(res.D / 1000, 3), aim_from_this_end_true: R(l.a === rid ? res.azAB : res.azBA), tilt_at_this_end: R(l.a === rid ? res.elA : res.elB, 2) };
+  }
+  return {
+    radio: s.hostname || netSess.host, model: s.model, firmware: s.firmware, link_up: s.connected, mode: s.mode,
+    freq_ghz: s.freq, rx_freq_ghz: s.freqRx || null, channel_mhz: s.width, tx_power_dbm: s.txPower, eirp_dbm: s.eirp ?? null, antenna_gain_dbi: s.antennaGain ?? null,
+    signal_this_end_dbm: s.signal, chains_this_end_dbm: s.chains, radio_ideal_signal_dbm: s.idealSignal ?? null, noise_floor_dbm: s.noise,
+    snr_db: s.signal != null && s.noise != null ? s.signal - s.noise : null, measured_distance_m: s.distance,
+    far_end: s.remote ? { name: s.remote.hostname, model: s.remote.model, signal_dbm: s.remote.signal, chains_dbm: s.remote.chains, ideal_signal_dbm: s.remote.idealSignal ?? null, tx_power_dbm: s.remote.txPower } : null,
+    quality_pct: s.quality, capacity_pct: s.capacity, capacity_mbps: s.capacityMbps ?? null, tx_rx_rate_mbps: [s.txRate, s.rxRate], clients: s.stations,
+    radio_tilt_roll_sensor: s.orientation || null,
+    plan_for_this_link: plan,
+    signal_history_last_60s: netHist.filter(h => now - h.t <= 60000).filter((h, i, a) => i % 3 === 0 || i === a.length - 1)
+      .map(h => ({ s_ago: Math.round((now - h.t) / 1000), this_end: h.s, far_end: h.r })),
   };
 }
 function addMsg(role, text) { const d = document.createElement("div"); d.className = "msg " + role; d.textContent = text; $("chat").appendChild(d); $("chat").scrollTop = 1e9; return d; }
@@ -1121,6 +1213,10 @@ async function ask(text) {
   } finally { $("ask").disabled = false; }
 }
 $("ask").onclick = () => ask($("q").value);
+// 🆘 from the Align tab or the radio's live panel: open the AI tab and ask for a diagnosis straight away
+const HELP_Q = "I'm aligning this link and it isn't right. Using the live radio readings, the signal history, my RSSI log, my phone's heading/tilt and the plan, tell me: is it aligned properly? If not, what is most likely wrong, which end should I adjust, which way (pan left/right, tilt up/down) and roughly how far – step by step. If the data isn't enough to tell, say exactly what to check or measure next.";
+const helpAlign = () => { document.querySelector('[data-tab="ai"]').click(); scrollTo(0, 0); ask(HELP_Q); };
+["helpAlign", "netHelp"].forEach(id => $(id).onclick = helpAlign);
 document.querySelectorAll("[data-q]").forEach(b => b.onclick = () => ask(b.dataset.q));
 $("clearChat").onclick = () => { convo = []; $("chat").innerHTML = ""; };
 
@@ -1190,7 +1286,7 @@ $("netConnect").onclick = async () => {
   await netDisconnect();
   $("netConnect").disabled = true; $("netLoginStatus").textContent = `Connecting to ${ip}…`;
   try {
-    const s = new AirOS(ip); await s.login(user, pass);
+    const s = await connectRadio(ip, user, pass);
     localStorage.setItem("net.user", user); $("netPass").value = "";
     netSess = s; netHist = []; $("netLogin").style.display = "none"; $("netLive").style.display = "block";
     locReset(); await netPoll(); netTimer = setInterval(netPoll, 1000);
@@ -1218,9 +1314,16 @@ function renderNetLive() {
     ["Remote signal", sig(s.remote?.signal)], ["Remote chains ≈", chains(s.remote?.chains)],
     ["Noise floor", s.noise != null ? `${f1(s.noise, 0)} dBm` : "–"], ["SNR", snr != null ? `<span class="${snr >= 25 ? "ok" : snr >= 15 ? "warn" : "bad"}">${f1(snr, 0)} dB</span>` : "–"],
     ["Frequency / width", `${s.freq ? f1(s.freq, 3) + " GHz" : "–"} / ${s.width ? s.width + " MHz" : "–"}`], ["Distance", s.distance ? `${f1(s.distance / 1000, 2)} km` : "–"],
-    ["Tx / Rx rate", s.txRate != null ? `${f1(s.txRate, 0)} / ${f1(s.rxRate, 0)} Mbps` : "–"], ["airMAX quality / capacity", s.quality != null ? `${f1(s.quality, 0)} % / ${f1(s.capacity, 0)} %` : "–"],
+    ["Tx / Rx rate", s.txRate != null ? `${f1(s.txRate, 0)} / ${f1(s.rxRate, 0)} Mbps` : "–"], ["Link quality / capacity", s.quality != null ? `${f1(s.quality, 0)} % / ${f1(s.capacity, 0)} %` : "–"],
     ["Tx power", s.txPower != null ? `${f1(s.txPower, 0)} dBm` : "–"], ["Peer", esc(s.remote?.hostname || s.peer?.name || s.peer?.mac || "–") + (s.peer?.ip ? `<br><span class="mut">${esc(s.peer.ip)}</span>` : "")],
     ["Mode / SSID", esc(`${s.mode || "–"} / ${s.essid || "–"}`)], ["Firmware", esc(s.firmware || "–")],
+    // LTU / airFiber / Wave extras (only shown when the radio reports them)
+    ...(s.idealSignal != null ? [["Radio's ideal signal (this end)", `${f1(s.idealSignal, 0)} dBm` + (s.signal != null ? ` <span class="${s.idealSignal - s.signal > 5 ? "warn" : "mut"}">(${f1(s.idealSignal - s.signal, 0)} dB short)</span>` : "")]] : []),
+    ...(s.freqRx && s.freq && Math.abs(s.freqRx - s.freq) > 0.0005 ? [["Tx / Rx frequency", `${f1(s.freq, 3)} / ${f1(s.freqRx, 3)} GHz`]] : []),
+    ...(s.eirp != null ? [["EIRP", `${f1(s.eirp, 0)} dBm` + (s.antennaGain != null ? ` <span class="mut">(antenna ${f1(s.antennaGain, 0)} dBi)</span>` : "")]] : []),
+    ...(s.remote?.antennaGain != null ? [["Far-end antenna", `${f1(s.remote.antennaGain, 0)} dBi`]] : []),
+    ...(s.capacityMbps != null ? [["Link capacity", `${f1(s.capacityMbps, 0)} Mbps`]] : []),
+    ...(s.orientation?.tilt != null ? [["Radio tilt / roll (built-in sensor)", `${f1(s.orientation.tilt)}° / ${f1(s.orientation.roll)}°`]] : []),
   ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("");
   // compare with the plan's expected RSSI for the link being aligned
   let cmp = "";
@@ -1232,6 +1335,7 @@ function renderNetLive() {
   }
   if (s.chains.length > 1 && Math.abs(s.chains[0] - s.chains[1]) > 5) cmp += ` ⚠ Chain imbalance ${f1(Math.abs(s.chains[0] - s.chains[1]))} dB: check polarization, feed and connectors.`;
   $("netCompare").textContent = cmp;
+  renderSigMeter();
   renderPlanMatch();
   drawNetChart();
   if (s.gps) loc.gps = s.gps;
@@ -1265,6 +1369,7 @@ async function netDisconnect() {
   clearInterval(netTimer); netTimer = null;
   if (netSess) { const s = netSess; netSess = null; s.logout(); }
   netLast = null; $("netLive").style.display = "none"; $("liveRssi").textContent = "";
+  sigPeakV = null; renderSigMeter();
 }
 $("netDisconnect").onclick = netDisconnect;
 
@@ -1340,9 +1445,10 @@ function pmFillSelects() {
 // what the radio says, mapped to catalog models / plan values
 function pmReal(here) {
   const s = netLast || {};
+  // airFiber with an EIRP: txPower was derived as EIRP − antenna gain
   const model = text => { if (!text) return null; const m = matchRadio(text, allRadios()); return m ? { m, text } : { m: null, text }; };
   const freq = s.center || s.freq || null;
-  return { model: keepAntenna(model(s.model), here.model), tx: s.txPower, freq, width: s.width, signal: s.signal, remote: s.remote,
+  return { model: keepAntenna(model(s.model), here.model, s.antennaGain), tx: s.txPower, freq, width: s.width, signal: s.signal, remote: s.remote,
     rmodel: s.remote?.model ? model(s.remote.model) : null };
 }
 function renderPlanMatch() {
@@ -1353,11 +1459,11 @@ function renderPlanMatch() {
   if (!here) { pmSet(`<tr><td class="mut">Pick which radio in the plan this is (or add it from the scan list with <b>Add to plan</b>).</td></tr>`); $("pmApply").disabled = true; return; }
   const real = pmReal(here);
   const far = l ? findRadio(l.a === rid ? l.b : l.a) : null;
-  if (far) real.rmodel = keepAntenna(real.rmodel, far.model);
+  if (far) real.rmodel = keepAntenna(real.rmodel ?? pmSameModel(real), far.model, real.remote?.antennaGain);
   const res = l ? calcLink(l) : null, ok = res && !res.error;
   const expHere = ok ? (l.a === rid ? res.rssiBA : res.rssiAB) : null, expFar = ok ? (l.a === rid ? res.rssiAB : res.rssiBA) : null;
   const same = (a, b) => a === b ? "" : " class=\"warn\"";
-  const mName = x => x ? (x.m ? esc(x.m.name) + (x.kept ? ` <span class="mut">(antenna kept from plan)</span>` : x.antennaGuess ? ` <span class="warn">(antenna guessed – a Rocket can't report its antenna; pick the right one after copying)</span>` : "") : `${esc(x.text)} <span class="bad">not in the radio library</span>`) : "–";
+  const mName = x => x ? (x.m ? esc(x.m.name) + (x.byGain != null ? ` <span class="mut">(antenna ${f1(x.byGain, 0)} dBi reported by the radio)</span>` : "") + (x.assumed ? ` <span class="mut">(same as this end – airFiber links pair identical radios)</span>` : "") + (x.kept ? ` <span class="mut">(antenna kept from plan)</span>` : x.antennaGuess ? ` <span class="warn">(antenna guessed – ${x.reportedGain != null ? `the radio reports a ${f1(x.reportedGain, 0)} dBi antenna, which isn't in the library` : "this radio can't report its antenna"}; pick or add the right one after copying)</span>` : "") : `${esc(x.text)} <span class="bad">not in the radio library</span>`) : "–";
   const gap = (meas, exp) => meas == null || exp == null ? "" : (() => { const g = exp - meas; return ` <span class="${Math.abs(g) <= 5 ? "ok" : Math.abs(g) <= 10 ? "warn" : "bad"}">(${g > 0 ? f1(g) + " dB weaker" : f1(-g) + " dB stronger"} than plan)</span>`; })();
   const rows = [
     ["", "Plan", "Radio"],
@@ -1377,19 +1483,30 @@ function renderPlanMatch() {
   if (!l) pmNote(`${esc(here.site.name)} has no link in the plan yet – only this radio's model and Tx power can be copied.`);
 }
 // a Rocket reports itself, not its antenna: keep the plan's Rocket variant (dish, sector…) when there is one
-function keepAntenna(real, planModel) {
-  if (!real?.m || !/^Rocket/i.test(real.text)) return real;
-  return planModel.name.startsWith(real.m.name.split(" + ")[0]) ? { ...real, m: planModel, kept: true } : { ...real, antennaGuess: true };
+// Radios with an external antenna (Rocket, LTU Rocket, airFiber 5X/5XHD/11FX) report the radio, not the antenna.
+// When the radio reports its antenna gain (airFiber), pick the library entry with that gain; otherwise keep
+// the plan's antenna for that radio, or flag the antenna as a guess.
+const EXT_ANT = /^(Rocket|LTU Rocket|airFiber 5X|airFiber 11)/i;
+function keepAntenna(real, planModel, gain = null) {
+  if (!real?.m || real.assumed || !EXT_ANT.test(real.text)) return real;
+  const core = real.m.name.split(" + ")[0];
+  if (gain != null) {
+    const best = allRadios().filter(r => r.name.split(" + ")[0] === core).sort((a, b) => Math.abs(a.gain - gain) - Math.abs(b.gain - gain))[0];
+    if (best && Math.abs(best.gain - gain) <= 1.5) return { ...real, m: best, byGain: gain };
+  }
+  return planModel.name.startsWith(core) ? { ...real, m: planModel, kept: true } : { ...real, antennaGuess: true, reportedGain: gain };
 }
+// classic airFiber doesn't report the far end's model; a PtP airFiber link is always the same model at both ends
+function pmSameModel(real) { return real.model && /^airFiber/i.test(real.model.text) ? { m: real.model.m, text: real.model.text, assumed: true } : null; }
 const pmSet = html => { if (html !== pmHtml) $("pmTable").innerHTML = pmHtml = html; };
 const pmNote = html => { $("pmNote").innerHTML = html; };
 ["pmRadio", "pmLink"].forEach(id => $(id).onchange = () => { if (id === "pmRadio") $("pmLink").dataset.for = ""; pmHtml = ""; renderPlanMatch(); });
 $("pmApply").onclick = () => {
   const rid = $("pmRadio").value, here = findRadio(rid); if (!here || !netLast) return;
   const l = proj.links.find(x => x.id === $("pmLink").value), far = l ? findRadio(l.a === rid ? l.b : l.a) : null;
-  const real = pmReal(here); if (far) real.rmodel = keepAntenna(real.rmodel, far.model);
+  const real = pmReal(here); if (far) real.rmodel = keepAntenna(real.rmodel ?? pmSameModel(real), far.model, real.remote?.antennaGain);
   const done = [], notes = [];
-  const setModel = (f, x) => { if (x?.m && x.m.id !== f.model.id) { f.radio.model = x.m.id; done.push(`${f.site.name}: ${x.m.name}`); if (x.antennaGuess) notes.push(`${f.site.name} is a Rocket: the antenna (${x.m.name.split(" + ")[1] || "?"}) is a guess – tap its model in the Plan tab and pick the right Rocket + antenna.`); } else if (x && !x.m) notes.push(`${f.site.name}'s model "${x.text}" isn't in the radio library – add it in the Radios tab, then pick it.`); };
+  const setModel = (f, x) => { if (x?.m && x.m.id !== f.model.id) { f.radio.model = x.m.id; done.push(`${f.site.name}: ${x.m.name}`); if (x.antennaGuess) notes.push(`${f.site.name}: the antenna (${x.m.name.split(" + ")[1] || "?"}) is a guess${x.reportedGain != null ? ` – the radio reports ${f1(x.reportedGain, 0)} dBi; add that antenna in the Radios tab (⧉ copy the model and change the gain)` : ""}. Tap its model in the Plan tab to pick the right one.`); } else if (x && !x.m) notes.push(`${f.site.name}'s model "${x.text}" isn't in the radio library – add it in the Radios tab, then pick it.`); };
   setModel(here, real.model); if (far) setModel(far, real.rmodel);
   const setTx = (f, tx) => { if (tx == null) return; const max = radioById(f.radio.model).tx, v = Math.min(Math.round(tx), max);
     if (v !== Math.round(f.radio.tx)) { f.radio.tx = v; done.push(`${f.site.name} Tx ${v} dBm`); } if (tx > max) notes.push(`${f.site.name} reports ${f1(tx, 0)} dBm, above the model's ${max} dBm – capped.`); };

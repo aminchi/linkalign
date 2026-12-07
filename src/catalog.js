@@ -10,8 +10,10 @@
 //   ss = spatial streams, beam = half-power beamwidth (°), kind = ptp | sector | cpe
 
 const AC5 = { family: "airMAX AC", fMin: 5.15, fMax: 5.875, fDef: 5.8, widths: [10, 20, 40, 80], maxMod: 9, ss: 2 };
-const LTU = { family: "LTU", fMin: 5.15, fMax: 5.95, fDef: 5.8, widths: [10, 20, 40, 80], maxMod: 11, ss: 2 };
-const AF5 = { family: "airFiber 5", fMin: 4.8, fMax: 6.2, fDef: 5.8, widths: [10, 20, 40, 50, 80, 100], maxMod: 11, ss: 2 };
+const LTU = { family: "LTU", fMin: 5.15, fMax: 5.95, fDef: 5.8, widths: [10, 20, 30, 40, 50, 60, 80], maxMod: 11, ss: 2 };
+const AF5 = { family: "airFiber 5", fMin: 4.8, fMax: 6.2, fDef: 5.8, widths: [10, 20, 30, 40, 50, 60, 80, 100], maxMod: 11, ss: 2 };
+// classic airFiber 5X (airOS-based, links only with another AF-5X)
+const AF5X = { family: "airFiber 5X", fMin: 4.9, fMax: 5.95, fDef: 5.8, widths: [10, 20, 30, 40, 50, 100], maxMod: 8, ss: 2 };
 const M5 = { family: "airMAX M", fMin: 5.17, fMax: 5.875, fDef: 5.8, widths: [5, 10, 20, 40], maxMod: 7, ss: 2 };
 const WAVE = { family: "Wave (60 GHz)", fMin: 57.24, fMax: 70.2, fDef: 60.48, widths: [2160], maxMod: 7, ss: 1 };
 const GB = { family: "GigaBeam (60 GHz)", fMin: 57.24, fMax: 66, fDef: 60.48, widths: [2160], maxMod: 7, ss: 1 };
@@ -39,6 +41,7 @@ export const BUILTIN_RADIOS = [
   { id: "ltu-lite", vendor: "Ubiquiti", name: "LTU Lite", ...LTU, gain: 13, tx: 25, beam: 30, kind: "cpe" },
   // airFiber
   { id: "af5xhd-30", vendor: "Ubiquiti", name: "airFiber 5XHD + 30 dBi dish", ...AF5, gain: 30, tx: 27, beam: 5, kind: "ptp" },
+  { id: "af5x-23", vendor: "Ubiquiti", name: "airFiber 5X + 23 dBi dish", ...AF5X, gain: 23, tx: 25, beam: 9, kind: "ptp" },
   { id: "af24", vendor: "Ubiquiti", name: "airFiber 24", family: "airFiber 24", fMin: 24.05, fMax: 24.25, fDef: 24.1, widths: [50, 100], maxMod: 7, ss: 2, gain: 33, tx: 20, beam: 3, kind: "ptp" },
   { id: "af60lr", vendor: "Ubiquiti", name: "airFiber 60 LR", family: "airFiber 60", fMin: 57.2, fMax: 66, fDef: 60.48, widths: [2160], maxMod: 9, ss: 1, gain: 38, tx: 10, beam: 1, kind: "ptp" },
   { id: "af60", vendor: "Ubiquiti", name: "airFiber 60", family: "airFiber 60", fMin: 57.2, fMax: 66, fDef: 60.48, widths: [2160], maxMod: 9, ss: 1, gain: 30, tx: 10, beam: 2, kind: "ptp" },

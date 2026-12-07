@@ -1,7 +1,7 @@
 {
   "name": "linkalign",
   "productName": "LinkAlign",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Point-to-point radio link planning and alignment",
   "author": "LinkAlign",
   "license": "UNLICENSED",

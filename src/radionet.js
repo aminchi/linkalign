@@ -2,8 +2,13 @@
 //
 // Discovery: Ubiquiti discovery protocol (UDP port 10001). A 4-byte probe is broadcast and every
 // Ubiquiti device on the segment answers with TLV records (MAC, IP, model, firmware, SSID…).
-// Connect: logs in to the radio's airOS web API (airOS 8: /api/auth, airOS 6: /login.cgi)
-// and polls /status.cgi for signal, chain RSSI, noise floor, capacity…
+// Connect (connectRadio):
+//  - LTU, airFiber 5XHD, Wave (and other radios on that firmware): REST API – POST /api/v1.0/user/login
+//    (JSON) returns an X-Auth-Token; GET /api/v1.0/statistics (live link) and /api/v1.0/device (identity).
+//    Field names follow a real airFiber 5XHD capture (github.com/savitarMK/ubnt-exporter) and the
+//    waveControl API notes (github.com/yellowman/wavecontrol).
+//  - airMAX (airOS 8: /api/auth, airOS 6: /login.cgi) and classic airFiber (AF-5X, AF-24, AF-11FX…,
+//    which use the airOS login): poll /status.cgi; classic airFiber adds an "airfiber" block.
 //
 // Browsers can't send UDP or accept the radios' self-signed HTTPS certificates, so the raw
 // network access lives in the native shells:
@@ -73,10 +78,110 @@ async function request(url, { method = "GET", headers = {}, body = null } = {}) 
   return r; // { status, headers: {lowercase: string}, cookies: [set-cookie…], body }
 }
 
+// ---------------------------------------------------------------- connect (any supported radio)
+/**
+ * Log in to a radio, trying the LTU / airFiber 5XHD / Wave REST API first and airOS second
+ * (those radios' web apps can answer unknown airOS paths with a normal page, which would look like success).
+ * Returns a session with status(), configuredLocation(), peerLocation(ip), logout(), and .kind.
+ */
+export async function connectRadio(host, username, password) {
+  const rest = new UispApi(host);
+  const r = await rest.tryLogin(username, password);
+  if (r === true) return rest;
+  if (r === "denied") throw new Error("wrong username or password");
+  const a = new AirOS(host);
+  return a.login(username, password);
+}
+
+// ---------------------------------------------------------------- LTU / airFiber 5XHD / Wave (REST)
+export class UispApi {
+  #cred = null; #token = null; #device = null; #last = null;
+  constructor(host) { this.host = host; this.base = `https://${host}/api/v1.0`; this.kind = "rest"; this.version = null; }
+  async #req(path, opt = {}) {
+    const headers = { "Content-Type": "application/json", ...(this.#token ? { "X-Auth-Token": this.#token } : {}), ...(opt.headers || {}) };
+    return request(this.base + path, { ...opt, headers });
+  }
+  /** true = logged in; "denied" = REST API present but login refused; false = not a REST-API radio. */
+  async tryLogin(username, password) {
+    let r;
+    try { r = await this.#req("/user/login", { method: "POST", body: JSON.stringify({ username, password }) }); }
+    catch (e) { throw new Error(`cannot reach ${this.host} over HTTPS (${e.message})`); }
+    const tok = r.headers["x-auth-token"];
+    if (r.status >= 200 && r.status < 300 && tok) { this.#token = tok; this.#cred = { username, password }; return true; }
+    if ((r.status === 401 || r.status === 403) && /json/i.test(r.headers["content-type"] || "")) return "denied";
+    return false;
+  }
+  async #json(path) {
+    let r = await this.#req(path);
+    if (r.status === 401 && this.#cred) { // token expired: log in again once
+      this.#token = null; if (await this.tryLogin(this.#cred.username, this.#cred.password) !== true) throw new Error("session expired");
+      r = await this.#req(path);
+    }
+    if (r.status === 401 || r.status === 403) throw new Error("session expired");
+    if (r.status !== 200) throw new Error(`${path} HTTP ${r.status}`);
+    return JSON.parse(r.body);
+  }
+  async status() {
+    if (!this.#device) { try { this.#device = await this.#json("/device"); } catch { this.#device = {}; } }
+    const st = normalizeRest(await this.#json("/statistics"), this.#device);
+    this.#last = st; return st;
+  }
+  // the REST API reports both ends' GPS in /statistics; a location typed into the settings isn't exposed
+  async configuredLocation() { return null; }
+  async peerLocation() {
+    const st = this.#last || await this.status();
+    return { gps: st.remoteGps, configured: null, hostname: st.remote?.hostname, model: st.remote?.model };
+  }
+  async logout() { this.#token = null; }
+}
+
+const num = v => { const x = typeof v === "string" ? parseFloat(v) : v; return typeof x === "number" && isFinite(x) ? x : null; };
+// typical per-chain level from per-chain powers (dBm) – the radios' own "signal" figure and the plan's
+// link-budget prediction are both per-chain levels, not the sum of the chains
+const meanDbm = a => { const v = (a || []).map(num).filter(x => x != null && x < 0); return v.length ? +(v.reduce((t, x) => t + x, 0) / v.length).toFixed(1) : null; };
+
+/** /api/v1.0/statistics (+ /device) → the same shape as normalizeStatus(). */
+export function normalizeRest(statsRaw, device = {}) {
+  const st = Array.isArray(statsRaw) ? statsRaw[0] || {} : statsRaw || {};
+  const dev = st.device || {}, w = st.wireless || {}, radio = (w.radios || []).find(r => r.id === "main") || (w.radios || [])[0] || {};
+  const peers = w.peers || [], peer = peers[0] || null, c = peer?.common || {};
+  const local = peer ? ((peer.local || []).find(x => x.id === radio.id) || (peer.local || [])[0] || {}) : {};
+  const remote = peer ? ((peer.remote || []).find(x => x.id === radio.id) || (peer.remote || [])[0] || {}) : {};
+  const lq = local.linkQuality || {}, rq = remote.linkQuality || {};
+  const id = device.identification || {}, rid = c.identification || {};
+  const mhz = v => { const x = num(v); return x == null ? null : x > 100 ? x / 1000 : x; };
+  const sig = l => num(l.signal) ?? meanDbm(l.signalPerChain);
+  const out = {
+    hostname: id.hostname || id.name || device.hostname || device.name || null,
+    model: modelName(id.model || id.product), firmware: id.firmwareVersion || id.firmware || null, uptime: num(dev.uptime),
+    family: id.family || rid.family || null,
+    mode: radio.mode || w.mode || null, essid: radio.ssid || w.ssid || null,
+    freq: mhz(radio.frequency?.tx ?? radio.frequency), freqRx: mhz(radio.frequency?.rx), center: null,
+    width: num(radio.channelWidth?.tx ?? radio.channelWidth), txPower: num(radio.outputPower?.conducted), eirp: num(radio.outputPower?.eirp),
+    distance: num(c.distance), noise: num(radio.noiseFloor ?? lq.noiseFloor),
+    stations: peers.length, connected: !!peer && (!radio.linkState || /connected|active/i.test(radio.linkState)),
+    signal: peer ? sig(lq) : null, chains: (lq.signalPerChain || []).map(num).filter(x => x != null),
+    idealSignal: num(lq.idealSignal),
+    remote: peer ? { hostname: c.hostname || null, signal: sig(rq), chains: (rq.signalPerChain || []).map(num).filter(x => x != null),
+      txPower: num(rq.outputPower?.conducted), eirp: num(rq.outputPower?.eirp), antennaGain: num(remote.antenna?.gain),
+      model: modelName(rid.model || rid.product), idealSignal: num(rq.idealSignal), noise: num(rq.noiseFloor) } : null,
+    peer: peer ? { mac: rid.mac || null, ip: c.mgmtIp || null, name: c.hostname || null } : null,
+    quality: lq.linkScore ? num((num(lq.linkScore.dl) + num(lq.linkScore.ul)) / 2) : null, capacity: null,
+    capacityMbps: num(lq.capacity?.combined) != null ? Math.round(lq.capacity.combined / 1000) : null, // kbps → Mbps
+    txRate: num(lq.capacity?.ul) != null ? Math.round(lq.capacity.ul / 1000) : null, rxRate: num(lq.capacity?.dl) != null ? Math.round(lq.capacity.dl / 1000) : null,
+    ccq: null, latency: null,
+    orientation: dev.orientation ? { tilt: num(dev.orientation.tilt), roll: num(dev.orientation.roll) } : null,
+  };
+  out.gps = parseGps(dev.gps);
+  out.remoteGps = parseGps(remote.gps);
+  out.macs = [id.mac].filter(Boolean).map(m => m.toLowerCase());
+  return out;
+}
+
 // ---------------------------------------------------------------- airOS session
 export class AirOS {
   #cred = null; // kept in memory only, to reach the far-end radio with the same login
-  constructor(host) { this.host = host; this.base = `https://${host}`; this.jar = {}; this.csrf = null; this.version = null; }
+  constructor(host) { this.host = host; this.base = `https://${host}`; this.jar = {}; this.csrf = null; this.version = null; this.kind = "airos"; }
 
   #headers(extra = {}) {
     const h = { ...extra };
@@ -104,7 +209,7 @@ export class AirOS {
     r = await this.#req("/login.cgi", { method: "POST", headers: { "Content-Type": `multipart/form-data; boundary=${bnd}` }, body: part("uri", "/status.cgi") + part("username", username) + part("password", password) + `--${bnd}--\r\n` });
     const s = await this.#req("/status.cgi");
     if (s.status === 200 && s.body.trim().startsWith("{")) { this.version = 6; this.#cred = { username, password }; return this; }
-    if (r.status === 404) throw new Error("this device has no airOS login (airFiber/LTU/UISP firmware?) – use Open web UI");
+    if (r.status === 404) throw new Error("this radio's login isn't supported (LTU, airFiber and Wave are; other UISP firmware isn't yet) – use Open web UI");
     throw new Error("login failed – check username and password");
   }
 
@@ -132,8 +237,7 @@ export class AirOS {
   /** Log in to another radio (normally the far end, over the link) with this session's login and read its location. */
   async peerLocation(ip) {
     if (!this.#cred) throw new Error("not logged in");
-    const p = new AirOS(ip);
-    await p.login(this.#cred.username, this.#cred.password);
+    const p = await connectRadio(ip, this.#cred.username, this.#cred.password);
     try {
       const st = await p.status();
       return { gps: st.gps, configured: await p.configuredLocation(), hostname: st.hostname, model: st.model };
@@ -155,6 +259,11 @@ const MODEL_CODES = [
   [/^NBE-?5AC-?(GEN2|G2)\b/i, "NanoBeam 5AC Gen2"], [/^NBE-?5AC-?19/i, "NanoBeam 5AC"], [/^LOCO-?5AC|^NS-?5ACL/i, "NanoStation 5AC Loco"],
   [/^NS-?5AC\b/i, "NanoStation 5AC"], [/^R5AC-?(PRISM|PTMP|PTP|LITE)/i, "Rocket 5AC Prism"], [/^LAP-?120/i, "LiteAP AC"],
   [/^PS-?5AC/i, "PrismStation 5AC"],
+  [/^LTU-?(ROCKET|R)\b/i, "LTU Rocket"], [/^LTU-?PRO/i, "LTU Pro"], [/^LTU-?LR/i, "LTU Long-Range"], [/^LTU-?LITE/i, "LTU Lite"],
+  [/^LTU-?(INSTANT|INST)/i, "LTU Instant"], [/^AF-?5XHD/i, "airFiber 5XHD"], [/^AF-?5X\b/i, "airFiber 5X"], [/^AF-?24-?HD/i, "airFiber 24 HD"],
+  [/^AF-?24\b/i, "airFiber 24"], [/^AF-?11-?FX/i, "airFiber 11FX"], [/^AF-?60-?LR/i, "airFiber 60 LR"], [/^AF-?60-?XG/i, "airFiber 60 XG"],
+  [/^AF-?60\b/i, "airFiber 60"], [/^WAVE-?PRO/i, "Wave Pro"], [/^WAVE-?LR/i, "Wave Long-Range"], [/^WAVE-?NANO/i, "Wave Nano"],
+  [/^WAVE-?AP/i, "Wave AP"], [/^GBE-?PLUS|^GBE-?P\b/i, "GigaBeam Plus"], [/^GBE-?LR/i, "GigaBeam Long-Range"], [/^GBE\b/i, "GigaBeam"],
 ];
 export function modelName(code) {
   const c = String(code || "").trim(); if (!c) return "";
@@ -179,10 +288,32 @@ export function normalizeStatus(s) {
   };
   out.gps = parseGps(s.gps);
   out.remoteGps = parseGps(sta?.remote?.gps);
+  if (s.airfiber) Object.assign(out, airfiberFields(s, out));
   out.macs = [...new Set([...(s.interfaces || []).map(i => i.hwaddr), w.apmac, h.hwaddr].filter(Boolean).map(m => m.toLowerCase()))];
   if (out.freq && out.freq > 100) out.freq /= 1000; // MHz → GHz
   if (out.center && out.center > 100) out.center /= 1000;
   return out;
+}
+
+// classic airFiber (AF-5X, AF-24, AF-11FX…): status.cgi has an "airfiber" block. Its txpower is the EIRP
+// (e.g. AF-5X 43 dBm with a 23 dBi antenna), frequencies are in kHz and widths are text ("20MHz").
+function airfiberFields(s, base) {
+  const a = s.airfiber, w = s.wireless || {};
+  const khz = v => { const x = num(v); return x == null ? null : x > 1e5 ? x / 1e6 : x > 100 ? x / 1000 : x; };
+  const eirp = num(a.txpower), gain = num(a.antgain);
+  const local = [num(a.rxpower0), num(a.rxpower1)].filter(x => x != null && x < 0);
+  const remote = [num(a.remote_rxpower0), num(a.remote_rxpower1)].filter(x => x != null && x < 0);
+  return {
+    freq: khz(a.tx_frequency) ?? base.freq, freqRx: khz(a.rx_frequency), center: null,
+    width: parseFloat(a.txchanbw) || base.width,
+    eirp, antennaGain: gain, txPower: eirp != null && gain != null ? eirp - gain : null,
+    connected: /operational/i.test(a.linkstate || "") || base.connected,
+    signal: num(w.signal) ?? meanDbm(local), chains: local,
+    remote: { hostname: null, signal: meanDbm(remote), chains: remote, txPower: null, model: null },
+    peer: { mac: a.remote_mac || null, ip: a.remote_ip || null, name: null },
+    capacityMbps: num(a.rxcapacity) != null ? Math.round((num(a.rxcapacity) + (num(a.txcapacity) || 0)) / 1e6) : null,
+    stations: a.remote_mac ? 1 : 0,
+  };
 }
 
 // ---------------------------------------------------------------- radio location
