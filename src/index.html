@@ -24,6 +24,7 @@
       <button class="b p" id="linkMode" title="Link two sites: tap one site, then the other">🔗 Link sites</button>
       <button class="b" id="addSiteGps" title="Add a site at your current GPS position">📍 My GPS</button>
       <button class="b" id="fitMap" title="Zoom to show all sites">🔍 Fit</button>
+      <button class="b" id="usbGpsBtn" title="Connect a USB GPS receiver" hidden>🛰 USB GPS</button>
     </div>
     <div class="ws-status" id="gpsStatus"></div>
   </div>
@@ -112,6 +113,22 @@
 </section>
 
 <!-- radio picker (Design Center style product catalog) -->
+<dialog id="usbgps">
+  <div class="pk-head"><b>🛰 USB GPS</b><span style="flex:1"></span><button class="b" id="ugClose" title="Close">✖</button></div>
+  <div class="ug-body">
+    <div id="ugState"></div>
+    <div id="ugPorts"></div>
+    <div class="row">
+      <button class="b p" id="ugSerial">🔌 Connect USB GPS</button>
+      <button class="b" id="ugGpsd" title="Use the gpsd service if it is running (Linux)">Use gpsd</button>
+      <button class="b" id="ugOff" hidden>Disconnect</button>
+      <button class="b" id="ugCenter">🎯 Show on map</button>
+      <button class="b" id="ugAdd">➕ Add site here</button>
+    </div>
+    <div class="note">Works with any USB GPS that sends NMEA (u-blox, GlobalSat BU-353, VK-162 and most others). While connected, 📍 My GPS, site GPS buttons, averaging and Radio location all use it. On Linux your user needs to be in the <code>dialout</code> group; if gpsd is running it holds the port – press <b>Use gpsd</b> instead.</div>
+  </div>
+</dialog>
+
 <dialog id="picker">
   <div class="pk-head">
     <b id="pkTitle">Add radio</b>

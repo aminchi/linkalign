@@ -18,6 +18,7 @@ function createWindow() {
 
 app.whenReady().then(() => {
   radioNet.register(ipcMain); // radio discovery + HTTPS to radios (see net.cjs)
+  require("./gps.cjs").register({ ipcMain, session: session.defaultSession }); // USB GPS: serial port chooser + gpsd
   // allow only the permissions the app uses
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(["geolocation", "media"].includes(perm)));
   createWindow();

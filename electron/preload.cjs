@@ -6,3 +6,12 @@ contextBridge.exposeInMainWorld("linkalignNet", {
   scan: opts => ipcRenderer.invoke("net:scan", opts),
   http: req => ipcRenderer.invoke("net:http", req),
 });
+
+// USB GPS: serial port chooser (Web Serial) and gpsd stream – see electron/gps.cjs
+contextBridge.exposeInMainWorld("linkalignGps", {
+  onChoosePort: cb => { ipcRenderer.removeAllListeners("serial:choose"); ipcRenderer.on("serial:choose", (_e, ports) => cb(ports)); },
+  choosePort: portId => ipcRenderer.send("serial:chosen", portId || ""),
+  gpsdStart: () => ipcRenderer.invoke("gpsd:start"),
+  gpsdStop: () => ipcRenderer.invoke("gpsd:stop"),
+  onGpsd: cb => { ipcRenderer.removeAllListeners("gpsd:data"); ipcRenderer.on("gpsd:data", (_e, msg) => cb(msg)); },
+});

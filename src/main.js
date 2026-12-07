@@ -10,22 +10,35 @@ import { BUILTIN_RADIOS, allRadios, radioById, customRadios, saveCustomRadios, h
 import { importDesignFile, projectToKmz, matchRadio } from "./uisp.js";
 import { backend as netBackend, scan as netScan, AirOS } from "./radionet.js";
 import { speech } from "./speech.js";
+import { usbGps, usbGpsSupported, describePort } from "./usbgps.js";
 
 L.Icon.Default.mergeOptions({ iconUrl, iconRetinaUrl, shadowUrl });
 const NATIVE = Capacitor.isNativePlatform();
 
-// GPS: native plugin on Android/iOS (proper permission prompts), web API elsewhere
+// GPS: a connected USB GPS (desktop) first, then the native plugin on Android/iOS (proper permission
+// prompts), then the web API
+const usbWatches = new Map(); let usbWatchId = 0;
 const geo = {
   async once(opts) {
+    if (usbGps.connected) return usbGps.nextFix(opts?.timeout || 20000);
     if (NATIVE) return Geolocation.getCurrentPosition(opts);
     return new Promise((ok, err) => navigator.geolocation.getCurrentPosition(ok, err, opts));
   },
   async watch(opts, cb, onErr) {
+    if (usbGps.connected) {
+      const id = "usb" + ++usbWatchId; let last = 0;
+      usbWatches.set(id, usbGps.subscribe(g => {
+        const p = g.position();
+        if (p && p.timestamp !== last) { last = p.timestamp; cb(p); }
+        else if (!g.connected) onErr({ code: 2, message: g.message || "USB GPS disconnected" });
+      }));
+      return id;
+    }
     if (NATIVE) return Geolocation.watchPosition(opts, (p, e) => e ? onErr(e) : p && cb(p));
     return navigator.geolocation.watchPosition(cb, onErr, opts);
   },
-  clear(id) { NATIVE ? Geolocation.clearWatch({ id }) : navigator.geolocation.clearWatch(id); },
-  available: () => NATIVE || !!navigator.geolocation,
+  clear(id) { if (usbWatches.has(id)) { usbWatches.get(id)(); usbWatches.delete(id); return; } NATIVE ? Geolocation.clearWatch({ id }) : navigator.geolocation.clearWatch(id); },
+  available: () => usbGps.connected || NATIVE || !!navigator.geolocation,
 };
 
 // ---------------------------------------------------------------- helpers
@@ -363,7 +376,7 @@ function geoErrorText(e) {
   const instead = "Instead: tap the map where the site is (or right-click → Add site here), type the coordinates in the site panel, or read the position from a radio (Network tab → connect → Radio location).";
   if (code === 1) return `Location permission is off for LinkAlign. Allow location in your ${NATIVE ? "phone settings" : "system or browser settings"}, or: ${instead.slice(9)}`;
   if (code === 3) return "No GPS fix yet (timed out). Go outside or near a window with a clear view of the sky and try again.";
-  if (DESKTOP) return `This computer can't find its own location: it has no GPS, and the desktop app has no location service. ${instead} On site, the Android or iPhone app uses the phone's GPS.`;
+  if (DESKTOP) return `This computer can't find its own location: it has no GPS, and the desktop app has no location service. Plug in a USB GPS and press 🛰 USB GPS, or: ${instead.slice(9)} On site, the Android or iPhone app uses the phone's GPS.`;
   return `Location unavailable (${e?.message || "no position"}). Turn on location/GPS and try again. ${instead}`;
 }
 async function gpsOnce(done) {
@@ -371,7 +384,7 @@ async function gpsOnce(done) {
   $("gpsStatus").textContent = "Getting GPS fix…";
   try {
     const p = await geo.once({ enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
-    $("gpsStatus").innerHTML = `Fix ±${f1(p.coords.accuracy)} m` + (p.coords.altitude != null ? `, GPS altitude ${f1(p.coords.altitude)} m (±${f1(p.coords.altitudeAccuracy)} m)` : "");
+    $("gpsStatus").innerHTML = `Fix ±${f1(p.coords.accuracy)} m` + (p.coords.altitude != null ? `, GPS altitude ${f1(p.coords.altitude)} m` + (p.coords.altitudeAccuracy != null ? ` (±${f1(p.coords.altitudeAccuracy)} m)` : "") : "");
     done(p.coords.latitude, p.coords.longitude);
   } catch (e) { flashStatus(geoErrorText(e), 20000); }
 }
@@ -393,6 +406,58 @@ async function gpsAverage(done, secs = 30, statusId = "gpsStatus") {
   }, secs * 1000);
 }
 $("addSiteGps").onclick = () => gpsOnce((la, lo) => addSite(la, lo));
+
+// ---------------------------------------------------------------- USB GPS (desktop)
+const ug = { marker: null, circle: null, followed: false };
+if (usbGpsSupported) {
+  $("usbGpsBtn").hidden = false;
+  $("usbGpsBtn").onclick = () => { renderUsbGps(); $("usbgps").showModal(); };
+  $("ugClose").onclick = () => $("usbgps").close();
+  $("ugSerial").onclick = () => { $("ugPorts").innerHTML = '<div class="note">Looking for serial ports…</div>'; usbGps.connectSerial(); };
+  $("ugGpsd").onclick = () => usbGps.connectGpsd();
+  $("ugOff").onclick = () => usbGps.disconnect();
+  $("ugCenter").onclick = () => { const p = usbGps.position(); if (p) { map.setView([p.coords.latitude, p.coords.longitude], Math.max(map.getZoom(), 17)); $("usbgps").close(); } };
+  $("ugAdd").onclick = () => { const p = usbGps.position(); if (p) { addSite(p.coords.latitude, p.coords.longitude); $("usbgps").close(); } };
+  // Electron has no port chooser of its own: list the ports here (likely GPS receivers first)
+  usbGps.onPorts = (ports, choose) => {
+    const box = $("ugPorts");
+    if (!ports.length) { box.innerHTML = '<div class="note">No serial ports found. Plug in the USB GPS, wait a few seconds and press Connect again.</div>'; choose(""); return; }
+    const rows = ports.map(p => ({ p, d: describePort(p) })).sort((a, b) => (b.d.likelyGps - a.d.likelyGps) || (b.d.usb - a.d.usb) || (b.d.bluetooth - a.d.bluetooth));
+    box.innerHTML = '<div class="note">Choose the GPS port:</div>' + rows.map(({ p, d }) =>
+      `<button class="b ug-port" data-id="${esc(p.portId)}">${d.usb ? "🔌" : d.bluetooth ? "🔵" : "🖥"} <b>${esc(p.displayName || p.portName)}</b> <span class="mut">${esc(p.portName)}${d.usb ? " · USB" : d.bluetooth ? " · Bluetooth" : " · built-in"}${d.vendor ? " · " + esc(d.vendor) : ""}${d.likelyGps ? " · GPS" : ""}</span></button>`).join("")
+      + '<button class="b" data-id="">Cancel</button>';
+    box.querySelectorAll("button").forEach(b => b.onclick = () => { box.innerHTML = ""; choose(b.dataset.id); });
+  };
+  usbGps.subscribe(renderUsbGps);
+}
+function renderUsbGps() {
+  const g = usbGps, f = g.fix, p = g.position();
+  const btn = $("usbGpsBtn");
+  btn.classList.toggle("on", g.status === "fix");
+  btn.textContent = g.status === "fix" ? `🛰 GPS ±${f1(f.acc)} m` : g.status === "nofix" ? "🛰 GPS: no fix" : "🛰 USB GPS";
+  const src = g.kind === "gpsd" ? `gpsd ${esc(g.portInfo?.gpsd || "")}` : g.kind === "serial" ? `serial port${g.baud ? ", " + g.baud + " baud" : ""}` : "";
+  const state = { off: "Not connected", connecting: "Connecting…", nofix: "Connected – no fix yet", fix: "Position fix", error: "Problem" }[g.status];
+  $("ugState").innerHTML = `<b class="${g.status === "fix" ? "ok" : g.status === "error" ? "bad" : ""}">${state}</b>${src ? ` <span class="mut">(${src})</span>` : ""}`
+    + (g.message ? `<div class="note">${esc(g.message)}</div>` : "")
+    + (f && g.status === "fix" ? `<div class="ug-fix"><div><span>Position</span><b>${f.lat.toFixed(6)}, ${f.lon.toFixed(6)}</b></div>
+       <div><span>Accuracy</span><b>±${f1(f.acc)} m</b></div><div><span>Satellites</span><b>${g.info.sats ?? "–"}</b></div>
+       <div><span>HDOP</span><b>${g.info.hdop ?? "–"}</b></div><div><span>Altitude</span><b>${f.alt != null ? f1(f.alt) + " m" : "–"}</b></div>
+       <div><span>Fix</span><b>${g.info.mode === 3 ? "3D" : g.info.mode === 2 ? "2D" : "yes"}</b></div></div>`
+       : g.status === "nofix" ? `<div class="note">Satellites in use: ${g.info.sats ?? 0}. A first fix can take 1–5 minutes with a clear view of the sky.</div>` : "");
+  const on = g.connected || g.status === "connecting";
+  $("ugSerial").hidden = $("ugGpsd").hidden = on; $("ugOff").hidden = !on;
+  $("ugCenter").disabled = $("ugAdd").disabled = !p;
+  if (g.status !== "connecting") $("ugPorts").innerHTML = "";
+  // live position on the map
+  if (p) {
+    const ll = [p.coords.latitude, p.coords.longitude];
+    if (!ug.marker) {
+      ug.circle = L.circle(ll, { radius: p.coords.accuracy, weight: 1, color: "#1a73e8", fillOpacity: .12, interactive: false }).addTo(map);
+      ug.marker = L.circleMarker(ll, { radius: 7, weight: 3, color: "#fff", fillColor: "#1a73e8", fillOpacity: 1 }).bindTooltip("You (USB GPS)").addTo(map);
+    } else { ug.marker.setLatLng(ll); ug.circle.setLatLng(ll).setRadius(p.coords.accuracy); }
+    if (!ug.followed) { ug.followed = true; map.setView(ll, Math.max(map.getZoom(), 16)); }
+  } else if (!g.connected && ug.marker) { ug.marker.remove(); ug.circle.remove(); ug.marker = ug.circle = null; ug.followed = false; }
+}
 
 // ---------------------------------------------------------------- links
 function renderLinkSelects() {
