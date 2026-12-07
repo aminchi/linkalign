@@ -1,5 +1,7 @@
 # LinkAlign – PtP radio link planning & alignment
 
+**Just want to use the app?** Follow the step-by-step guide in **[INSTALL.md](INSTALL.md)**: download, install on Windows, macOS, Linux, Android or iPhone, first steps, updating and troubleshooting.
+
 One codebase (`src/`), five apps:
 
 | Platform | Technology | Output |
@@ -64,13 +66,7 @@ After changing anything in `src/`, run `npx cap sync` so Android and iOS pick it
 3. Push a tag such as `v1.0.0` to also publish them as a GitHub Release.
 
 ## Installing
-- **Linux:** `chmod +x LinkAlign-*.AppImage && ./LinkAlign-*.AppImage`, or `sudo apt install ./linkalign_*.deb`.
-- **macOS:** open the `.dmg` and drag LinkAlign to Applications. The app is not notarized, so the first time right-click it → *Open*. Allow *Local Network* when asked, so the app can find radios.
-- **Windows:** unzip and run `LinkAlign.exe`, or run the installer from CI. Windows SmartScreen will warn because the app isn't code-signed.
-- **Android:** copy the APK to the phone, open it and allow "install unknown apps". Publishing on Google Play needs a signed release bundle (`./gradlew bundleRelease` with your keystore).
-- **iPhone:** Apple only allows signed apps. Either:
-  - open `ios/App/App.xcodeproj` in Xcode on a Mac, pick your Apple ID team under *Signing*, and run it on your iPhone (a free Apple ID works for 7 days; a $99/yr developer account is needed for longer or for TestFlight/App Store), or
-  - sign the unsigned `.ipa` from CI with a sideloading tool that uses your own Apple ID.
+See **[INSTALL.md](INSTALL.md)** for step-by-step instructions for every platform.
 
 ## Notes
 - **AI assistant:** needs an Anthropic API key (console.anthropic.com), stored only on the device.
