@@ -12,7 +12,7 @@ Scroll down to **Assets** and pick the file for your device:
 | Mac with Intel chip | `LinkAlign-1.0.1-x64.dmg` |
 | Ubuntu, Debian, Linux Mint, Kali | `linkalign_1.0.1_amd64.deb` |
 | Any other Linux (64-bit) | `LinkAlign-1.0.1.AppImage` |
-| Android 8.0 or newer | `LinkAlign-android-debug.apk` |
+| Android 8.0 or newer | `LinkAlign-android.apk` |
 | iPhone / iPad, iOS 16 or newer | `LinkAlign-ios-unsigned.ipa` (needs extra steps – see below) |
 
 > **Which apps do what?** The **phone apps** do everything, including live alignment with the compass, tilt sensor and voice guide. The **computer apps** do planning, terrain and Fresnel checks, radio scanning, the dish calculator and the AI assistant, but not live alignment (computers have no compass or tilt sensor). Scanning the network for radios works on computers and Android, not yet on iPhone.
@@ -101,7 +101,7 @@ sudo usermod -aG dialout $USER
 ## Android
 
 1. On the phone, open **https://github.com/aminchi/linkalign/releases/latest** in Chrome.
-2. Under **Assets**, tap **`LinkAlign-android-debug.apk`** to download it.
+2. Under **Assets**, tap **`LinkAlign-android.apk`** to download it.
 3. When the download finishes, tap **Open** (or open it from **Files → Downloads**).
 4. If Android says **"For your security, your phone is not allowed to install unknown apps from this source"**, tap **Settings**, turn on **Allow from this source**, then go back.
 5. Tap **Install**.
@@ -110,7 +110,7 @@ sudo usermod -aG dialout $USER
 
 LinkAlign is now on your home screen / app drawer.
 
-> **Updating from 1.0.0 on Android:** if installing says **"App not installed"** or **"conflicts with an existing package"**, the old version must be removed first. Before uninstalling, open each project in LinkAlign and use **⬇ Export** to save it as a file, since uninstalling deletes saved projects. Then uninstall the old LinkAlign, install the new APK and **⬆ Import** your projects.
+> **Updating on Android:** from version 1.0.1 on, every LinkAlign APK is signed with the same permanent key, so a new version installs straight over the old one and keeps your projects. **Once only**, when moving from **1.0.0** (which used a temporary key), Android says **"App not installed"** or **"conflicts with an existing package"**. Then: open each project and use **⬇ Export** to save it as a file (uninstalling deletes saved projects), uninstall the old LinkAlign, install the new APK and **⬆ Import** your projects.
 
 ---
 
@@ -146,7 +146,7 @@ Saved projects stay on the device. Use **⬇ Export** to back them up or move th
 
 ## Updating
 
-Download the new file from the Releases page and install it the same way. Your saved projects are kept, except on Android when the old app must be uninstalled first (see the Android note above). On Windows, the installer replaces the old version; on Linux, `sudo apt install ./linkalign_<version>_amd64.deb` upgrades it.
+Download the new file from the Releases page and install it the same way. Your saved projects are kept (on Android, the one-time move from 1.0.0 is the exception: see the Android note above). On Windows, the installer replaces the old version; on Linux, `sudo apt install ./linkalign_<version>_amd64.deb` upgrades it.
 
 ## Uninstalling
 

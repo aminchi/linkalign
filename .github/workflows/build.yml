@@ -68,14 +68,38 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - run: npm ci
       - run: npm run android:sync
-      - name: Build debug APK (installable by side-loading)
+      # Signed with the permanent release key from the repository secrets, so phones accept every
+      # future version as an update. Release tags refuse to build without the key.
+      - name: Build signed release APK
         working-directory: android
-        run: chmod +x gradlew && ./gradlew assembleDebug
-      - run: mv android/app/build/outputs/apk/debug/app-debug.apk LinkAlign-android-debug.apk
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+            ./gradlew assembleRelease
+            mv app/build/outputs/apk/release/app-release.apk ../LinkAlign-android.apk
+            rm -f "$RUNNER_TEMP/release.jks"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is missing – refusing to publish an APK that phones can't update"; exit 1
+          else
+            echo "::warning::No signing key secrets – building a debug APK instead"
+            ./gradlew assembleDebug
+            mv app/build/outputs/apk/debug/app-debug.apk ../LinkAlign-android.apk
+          fi
+      - name: Check the APK signature
+        run: |
+          APKSIGNER=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
+          "$APKSIGNER" verify --print-certs LinkAlign-android.apk | grep -E "Signer #1 certificate (DN|SHA-256)"
       - uses: actions/upload-artifact@v4
         with:
           name: linkalign-android
-          path: LinkAlign-android-debug.apk
+          path: LinkAlign-android.apk
 
   ios:
     runs-on: macos-latest

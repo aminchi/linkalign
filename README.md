@@ -9,7 +9,7 @@ One codebase (`src/`), five apps:
 | Linux | Electron | `release/LinkAlign-1.0.1.AppImage`, `release/linkalign_1.0.1_amd64.deb` |
 | Windows | Electron | `release/LinkAlign-1.0.1-win.zip` (portable); installer `.exe` from CI |
 | macOS | Electron | `LinkAlign-1.0.1-arm64.dmg` / `-x64.dmg` (from CI, needs a Mac) |
-| Android | Capacitor | `LinkAlign-android-debug.apk` |
+| Android | Capacitor | `LinkAlign-android.apk` |
 | iPhone | Capacitor | Xcode project in `ios/` (needs a Mac or the CI Mac runner) |
 
 The live alignment features (compass, tilt, voice and tone guide) need phone sensors, so they only work on **Android and iPhone**. The desktop apps cover planning, terrain and Fresnel analysis, the dish calculator and the AI assistant.
@@ -67,6 +67,13 @@ After changing anything in `src/`, run `npx cap sync` so Android and iOS pick it
 
 ## Installing
 See **[INSTALL.md](INSTALL.md)** for step-by-step instructions for every platform.
+
+## Android signing key (maintainers)
+Release APKs are signed with one permanent key, so phones accept each new version as an update. The key lives **outside the repository** in `~/.config/linkalign-signing/` (`linkalign-release.jks` plus `README-PASSWORD.txt`), and CI gets it from the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Tag builds refuse to run without it.
+- **Back up that folder** (password manager, encrypted USB stick). If the key is lost, installed apps can never be updated again.
+- Never commit it (`*.jks` and `*.keystore` are git-ignored).
+- Local signed build: `ANDROID_KEYSTORE_FILE=~/.config/linkalign-signing/linkalign-release.jks ANDROID_KEYSTORE_PASSWORD=… ANDROID_KEY_ALIAS=linkalign ANDROID_KEY_PASSWORD=… ./gradlew assembleRelease` in `android/`.
+- For Google Play, enrol in Play App Signing and upload with this key as the *upload key*.
 
 ## Notes
 - **AI assistant:** needs an Anthropic API key (console.anthropic.com), stored only on the device.
