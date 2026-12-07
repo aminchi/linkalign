@@ -94,8 +94,10 @@ jobs:
           fi
       - name: Check the APK signature
         run: |
-          APKSIGNER=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
-          "$APKSIGNER" verify --print-certs LinkAlign-android.apk | grep -E "Signer #1 certificate (DN|SHA-256)"
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner -type f | sort -V | tail -1)
+          echo "Using $APKSIGNER"
+          OUT=$("$APKSIGNER" verify --verbose --print-certs LinkAlign-android.apk 2>&1) || { echo "$OUT"; echo "::error::APK signature does not verify"; exit 1; }
+          echo "$OUT" | grep -E "^Verified using|^Signer #1 certificate (DN|SHA-256)" || echo "$OUT"
       - uses: actions/upload-artifact@v4
         with:
           name: linkalign-android
