@@ -1,0 +1,13 @@
+node_modules/
+dist/
+release/
+android/app/build/
+android/.gradle/
+ios/App/Pods/
+
+# secrets and local machine config – never commit
+.env
+.env.*
+*.keystore
+*.jks
+local.properties

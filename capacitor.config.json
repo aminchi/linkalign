@@ -1,0 +1,6 @@
+{
+  "appId": "app.linkalign",
+  "appName": "LinkAlign",
+  "webDir": "dist",
+  "android": { "allowMixedContent": false }
+}

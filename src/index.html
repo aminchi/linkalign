@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e1116">
+<script>/* apply the saved theme before first paint (no flash) */
+(function(){var p=localStorage.getItem("theme")||"auto",d=p==="auto"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):p;document.documentElement.dataset.theme=d;}());</script>
+<title>LinkAlign – PtP Radio Alignment</title>
+
+</head>
+<body>
+<header><div style="font-size:24px">📡</div><div><h1>LinkAlign</h1><small>Point-to-point radio link planning &amp; alignment</small></div><button class="b" id="themeBtn" title="Colour theme: Auto follows your system setting">🖥 Auto</button></header>
+
+<main>
+<!-- ================= PLAN ================= -->
+<section class="tab on" id="t-plan">
+  <div class="card">
+    <div class="row" style="margin-top:0;justify-content:space-between">
+      <h2 style="margin:0">Network design</h2>
+      <div class="row" style="margin-top:0">
+        <input id="projName" style="width:150px" placeholder="Project name">
+        <button class="b" id="projSave">💾 Save</button>
+        <select id="projList" style="width:auto"></select>
+        <button class="b" id="projNew">New</button>
+        <button class="b" id="projExport">⬇ Export</button>
+        <label class="b" style="display:inline-block;color:var(--txt);font-size:15px">⬆ Import<input type="file" id="projImport" accept=".json,application/json" hidden></label>
+      </div>
+    </div>
+    <div class="row uisp">
+      <b style="font-size:14px">UISP Design Center</b>
+      <a class="b" href="https://design.uisp.com/" target="_blank" rel="noopener">↗ Open Design Center</a>
+      <label class="b" style="display:inline-block;color:var(--txt);font-size:15px">⬆ Import design (.kmz/.kml)<input type="file" id="uispImport" accept=".kmz,.kml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml" hidden></label>
+      <button class="b" id="uispExport">⬇ Export KMZ</button>
+    </div>
+    <div class="note" id="uispStatus">In Design Center, export your design as KMZ and import it here. The import is saved as a project. Export KMZ writes the plan back out for Design Center or Google Earth.</div>
+    <div id="map" style="margin-top:10px"></div>
+    <div class="row">
+      <button class="b p" id="addSiteMode">➕ Add site (tap map)</button>
+      <button class="b" id="addSiteGps">📍 Add site at my GPS position</button>
+      <button class="b" id="fitMap">🔍 Fit all</button>
+    </div>
+    <div class="note" id="gpsStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>Sites &amp; radios</h2>
+    <div id="siteList"></div>
+    <div class="note">Each site can hold several radios (e.g. a backhaul dish and an AP sector). Pick the radio model from the library; manage models in the <b>Radios</b> tab.</div>
+  </div>
+
+  <div class="card">
+    <h2>Links</h2>
+    <div class="grid">
+      <div><label>From radio</label><select id="lnkA"></select></div>
+      <div><label>To radio</label><select id="lnkB"></select></div>
+      <div style="align-self:end"><button class="b p" id="lnkAdd" style="width:100%">🔗 Create link</button></div>
+    </div>
+    <div id="linkList" style="margin-top:10px;overflow-x:auto"></div>
+  </div>
+
+  <div class="card">
+    <h2>Global settings</h2>
+    <div class="grid">
+      <div><label>Misc/rain margin loss (dB)</label><input id="misc" type="number" value="2"></div>
+      <div><label>Max EIRP limit (dBm, 0 = none)</label><input id="eirpMax" type="number" value="0"></div>
+      <div><label>Obstacle/clutter height (m)</label><input id="clutter" type="number" value="0"></div>
+      <div><label>k-factor</label><select id="kf"><option value="1.333">4/3 (standard)</option><option value="1">1 (conservative)</option><option value="0.667">2/3 (worst case)</option></select></div>
+      <div><label>Magnetic declination (° , E = +)</label><input id="decl" type="number" step="any" value="0"></div>
+    </div>
+    <div class="note">Declination converts true bearings to compass (magnetic) bearings – look it up for your area (e.g. NOAA "Magnetic Field Calculator"). The DEM terrain ignores buildings and trees: add them as clutter height.</div>
+  </div>
+
+  <div class="card" id="results" style="display:none">
+    <h2 id="resTitle">Link details</h2>
+    <div id="resWarn"></div>
+    <div class="kv" id="kv"></div>
+    <div class="row"><button class="b" id="alignA">🧭 Align at <span id="alignAName"></span></button><button class="b" id="alignB">🧭 Align at <span id="alignBName"></span></button><button class="b" id="refetch">⛰ Re-fetch terrain</button></div>
+    <h2 style="margin-top:14px">Path profile</h2>
+    <canvas id="prof" height="260"></canvas>
+    <div class="note">Brown = terrain (incl. earth bulge + clutter), blue = line of sight, dashed = 1st Fresnel zone, yellow = 60 % F1 clearance limit. Red marks = obstruction.</div>
+    <div id="heightAdvice" style="margin-top:8px"></div>
+    <div class="note" id="elevStatus"></div>
+  </div>
+</section>
+
+<!-- ================= RADIO LIBRARY ================= -->
+<section class="tab" id="t-radios">
+  <div class="card">
+    <h2>Radio library</h2>
+    <div class="grid">
+      <div><label>Search</label><input id="libSearch" placeholder="e.g. PowerBeam, LTU, 60 GHz"></div>
+      <div><label>Family</label><select id="libFamily"></select></div>
+    </div>
+    <div class="note">Built-in specs are approximate typical values – confirm on the datasheet. Duplicate a built-in to adjust it, or add your own model.</div>
+    <div style="overflow-x:auto;margin-top:8px"><table id="libTable"></table></div>
+  </div>
+  <div class="card" id="libFormCard">
+    <h2 id="libFormTitle">Add custom radio</h2>
+    <div class="grid">
+      <div style="grid-column:1/-1"><label>Model name</label><input id="rfName" placeholder="e.g. My 5 GHz dish 32 dBi"></div>
+      <div><label>Vendor</label><input id="rfVendor" value="Custom"></div>
+      <div><label>Family (radios only link within a family)</label><input id="rfFamily" list="famList" placeholder="airMAX AC"><datalist id="famList"></datalist></div>
+      <div><label>Type</label><select id="rfKind"><option value="ptp">PtP dish/backhaul</option><option value="sector">AP sector</option><option value="cpe">CPE / client</option></select></div>
+      <div><label>Band min (GHz)</label><input id="rfFmin" type="number" step="any" value="5.15"></div>
+      <div><label>Band max (GHz)</label><input id="rfFmax" type="number" step="any" value="5.875"></div>
+      <div><label>Default freq (GHz)</label><input id="rfFdef" type="number" step="any" value="5.8"></div>
+      <div><label>Antenna gain (dBi)</label><input id="rfGain" type="number" step="any" value="25"></div>
+      <div><label>Max Tx power (dBm)</label><input id="rfTx" type="number" step="any" value="25"></div>
+      <div><label>Beamwidth (°)</label><input id="rfBeam" type="number" step="any" value="7"></div>
+      <div><label>Channel widths (MHz, comma separated)</label><input id="rfWidths" value="10,20,40,80"></div>
+      <div><label>Max modulation</label><select id="rfMod"><option value="7">64QAM</option><option value="9" selected>256QAM</option><option value="11">1024QAM</option></select></div>
+      <div><label>Spatial streams</label><select id="rfSs"><option>1</option><option selected>2</option></select></div>
+    </div>
+    <div class="row"><button class="b p" id="rfSave">Save radio</button><button class="b" id="rfCancel">Clear</button></div>
+  </div>
+</section>
+
+<!-- ================= ALIGN ================= -->
+<section class="tab" id="t-align">
+  <div class="card">
+    <h2>Live alignment</h2>
+    <div class="grid">
+      <div style="grid-column:span 2"><label>Link end I am standing at</label><select id="side"></select></div>
+      <div><label>Target azimuth (° magnetic)</label><input id="tAz" type="number" step="any"></div>
+      <div><label>Target tilt (°, + up)</label><input id="tEl" type="number" step="any"></div>
+      <div><label>Dish offset angle (°)</label><input id="offAng" type="number" step="any" value="0"></div>
+      <div><label>Tolerance (°)</label><input id="tol" type="number" step="any" value="1"></div>
+    </div>
+    <div class="note">Hold the phone <b>upright, flat against the back plate of the radio/dish</b>, screen facing you, so the camera points along the beam. For offset-feed dishes enter the offset angle – the mechanical tilt you see will be corrected.</div>
+    <div class="row"><button class="b p" id="startSens">▶ Start sensors</button><button class="b" id="voiceBtn">🗣 Voice guide: off</button><button class="b" id="beepBtn">🔈 Tone: off</button><button class="b" id="calNow">🎯 Calibrate: I'm aimed correctly now</button><button class="b" id="calReset">Reset cal.</button></div>
+  </div>
+
+  <div class="note" id="voiceStatus" style="margin:-4px 0 10px"></div>
+  <div class="lock" id="lock">Sensors not started</div>
+  <div class="big">
+    <div class="dial"><div class="sub">PAN (left/right)</div><div class="arrow" id="panArrow">·</div><div class="cmd" id="panCmd">–</div><div class="sub" id="panSub"></div></div>
+    <div class="dial"><div class="sub">TILT (up/down)</div><div class="arrow" id="tiltArrow">·</div><div class="cmd" id="tiltCmd">–</div><div class="sub" id="tiltSub"></div></div>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <div class="kv">
+      <div><span>Heading now (mag.)</span><b id="hNow">–</b></div>
+      <div><span>Tilt now (beam)</span><b id="eNow">–</b></div>
+      <div><span>Roll / level</span><b id="rNow">–</b></div>
+      <div><span>Sensor source</span><b id="src" style="font-size:13px">–</b></div>
+    </div>
+    <div class="note">⚠ Steel towers, brackets and the radio itself bend the compass by 5–20°. Use the compass for coarse aim, then fine-peak on signal (below). If you can see the far site, aim visually and press <b>Calibrate</b> to remove the error.</div>
+  </div>
+
+  <div class="card">
+    <h2>Signal peaking log</h2>
+    <div class="grid">
+      <div><label>Chain 0 RSSI (dBm)</label><input id="r0" type="number" placeholder="-58"></div>
+      <div><label>Chain 1 RSSI (dBm)</label><input id="r1" type="number" placeholder="-60"></div>
+    </div>
+    <div class="row"><button class="b p" id="logR">➕ Log reading at current position</button><button class="b" id="clrR">Clear</button></div>
+    <div class="note" id="liveRssi"></div>
+    <canvas id="sweep" height="200" style="margin-top:8px"></canvas>
+    <div id="peakInfo" class="note"></div>
+    <div class="note">Read RSSI from the radio's web UI / alignment tool. Pan slowly in 1–2° steps across the beam, log each step, then return to the best one. Then repeat for tilt. Always align one end at a time.</div>
+  </div>
+</section>
+
+<!-- ================= NETWORK (scan & connect to radios) ================= -->
+<section class="tab" id="t-net">
+  <div class="card">
+    <h2>Radios on the network</h2>
+    <div class="note" id="netBackend" style="margin-top:0"></div>
+    <div class="grid">
+      <div style="grid-column:span 2"><label>Also probe these IPs (optional, comma separated, for radios on another subnet)</label><input id="netTargets" placeholder="e.g. 192.168.1.20, 10.0.5.2"></div>
+      <div><label>Scan time (s)</label><input id="netSecs" type="number" value="3" min="1" max="15"></div>
+    </div>
+    <div class="row"><button class="b p" id="netScan">📡 Scan network</button><span class="note" id="netStatus" style="margin:0"></span></div>
+    <div style="overflow-x:auto;margin-top:8px"><table id="netTable"></table></div>
+    <div class="row"><label style="margin:0">Add radios to site</label><select id="netSite" style="width:auto"></select></div>
+    <div class="note">Finds Ubiquiti devices (airMAX, LTU, airFiber, UISP) using Ubiquiti's discovery protocol (UDP 10001). The phone or computer must be on the same network segment as the radios; for other subnets enter their IPs above. Most radios answer at 192.168.1.20 out of the box.</div>
+  </div>
+
+  <div class="card" id="netLogin" style="display:none">
+    <h2>Connect to <span id="netLoginHost"></span></h2>
+    <div class="grid">
+      <div><label>Username</label><input id="netUser" value="ubnt" autocomplete="username"></div>
+      <div><label>Password</label><input id="netPass" type="password" autocomplete="current-password"></div>
+      <div><label>IP address</label><input id="netIp"></div>
+    </div>
+    <div class="row"><button class="b p" id="netConnect">🔌 Connect</button><button class="b" id="netLoginCancel">Cancel</button><span class="note" id="netLoginStatus" style="margin:0"></span></div>
+    <div class="note">Logs in to the radio's airOS web API over HTTPS (self-signed certificate accepted, local addresses only). The password is kept in memory only.</div>
+  </div>
+
+  <div class="card" id="netLive" style="display:none">
+    <h2 id="netLiveTitle">Live link status</h2>
+    <div class="kv" id="netKv"></div>
+    <canvas id="netChart" height="160" style="margin-top:8px"></canvas>
+    <div class="note" id="netCompare"></div>
+    <h2 style="margin-top:14px">Radio location</h2>
+    <div class="grid">
+      <div><label>This radio is at site</label><select id="locSite"></select></div>
+      <div><label>Far-end radio is at site</label><select id="locPeerSite"></select></div>
+    </div>
+    <div style="overflow-x:auto;margin-top:8px"><table id="locRows"></table></div>
+    <div class="row"><button class="b" id="locPeer">📡 Read far-end location</button><button class="b" id="locPhone">⏱ Use my GPS here (30 s average)</button></div>
+    <div class="note" id="locCheck"></div>
+    <div class="note">Best source first: the radio's own GPS, then the location saved in the radio (System → Location), then your phone's GPS averaged while standing at the radio. <b>Set site</b> moves the site on the map and re-reads its ground height and terrain.</div>
+    <div class="row">
+      <button class="b p" id="netFeed">🧭 Feed RSSI to Align tab: off</button>
+      <button class="b" id="netWeb">↗ Open web UI</button>
+      <button class="b del" id="netDisconnect">Disconnect</button>
+    </div>
+  </div>
+</section>
+
+<!-- ================= FEED / DISH ================= -->
+<section class="tab" id="t-feed">
+  <div class="card">
+    <h2>Dish &amp; feed horn calculator</h2>
+    <div class="grid">
+      <div><label>Dish diameter D (cm)</label><input id="dD" type="number" value="60"></div>
+      <div><label>Dish depth c (cm)</label><input id="dC" type="number" value="11"></div>
+      <div><label>Frequency (GHz)</label><input id="dF" type="number" step="any" value="5.8"></div>
+      <div><label>Aperture efficiency (%)</label><input id="dEff" type="number" value="55"></div>
+    </div>
+    <div class="row"><button class="b p" id="dCalc">Calculate</button></div>
+    <div class="kv" id="dOut" style="margin-top:10px"></div>
+  </div>
+  <div class="card">
+    <h2>Feed horn alignment checklist</h2>
+    <ul class="check">
+      <li><b>Focal point:</b> the feed's phase centre must sit at the focal length f above the dish vertex (calculated above). A few mm off at 5 GHz costs ~1 dB; at 24/60 GHz even 1 mm matters.</li>
+      <li><b>Centred:</b> measure from the feed to 3–4 points on the rim – all equal (±2 mm). An off-centre feed squints the beam and raises side lobes.</li>
+      <li><b>Feed facing the vertex:</b> the feed opening must point straight at the dish centre, not tilted.</li>
+      <li><b>Polarization:</b> both ends must use the same polarization (H/V or both ±45° slant). Rotate the feed/radio so the polarization marks match at both ends. A 90° error costs 20 dB+.</li>
+      <li><b>Chain balance:</b> chain 0 and chain 1 RSSI should be within ~3–5 dB. A big gap means wrong feed rotation, a bad connector/feed seating, or a reflection.</li>
+      <li><b>Seal &amp; drain:</b> weather boot fully seated, drain hole facing down, cable drip loop.</li>
+      <li><b>Offset dishes:</b> the beam points <i>above</i> the dish's mechanical axis by the offset angle. The mechanical tilt = beam tilt − offset angle (the Align tab does this when you enter the offset).</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h2>Mechanical alignment procedure</h2>
+    <ol>
+      <li>Plan the link (Plan tab). Confirm ≥ 60 % first-Fresnel clearance and fade margin ≥ 15 dB.</li>
+      <li>Mount pole plumb (check with the roll/level reading). Fit the radio, set polarization, tighten so it can still be moved by hand.</li>
+      <li>Set the target tilt using the Align tab (or inclinometer) and lock the elevation bolt lightly.</li>
+      <li>Coarse pan with compass/visual sighting to the far site.</li>
+      <li>Bring the link up at a robust modulation and a narrow channel width (easier to lock).</li>
+      <li>Fine-peak end A: pan across the main lobe, log RSSI, return to the peak. Then peak tilt. Lock.</li>
+      <li>Fine-peak end B the same way. Then re-check A (adjusting B shifts the optimum slightly).</li>
+      <li>Compare measured RSSI with the expected RSSI. Within ±3 dB is good. 15–25 dB low usually means you are on a <b>side lobe</b>: sweep wider.</li>
+      <li>Torque all bolts, re-check RSSI didn't move, then raise channel width / modulation.</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ================= AI ================= -->
+<section class="tab" id="t-ai">
+  <div class="card">
+    <h2>AI field assistant (Claude)</h2>
+    <div class="grid">
+      <div style="grid-column:span 2"><label>Anthropic API key (stored only on this device)</label><input id="apiKey" type="password" placeholder="sk-ant-..."></div>
+      <div><label>Model</label><select id="model"><option value="claude-opus-5-5">Claude Opus 5.5</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5</option><option value="claude-haiku-5-5">Claude Haiku 5.5</option></select></div>
+    </div>
+    <div class="note">The assistant automatically sees your current link plan, live sensor readings and the RSSI log. You can attach a photo (dish, feed, obstruction, radio status screen).</div>
+    <div class="chat" id="chat" style="margin-top:10px"></div>
+    <div class="row">
+      <textarea id="q" rows="2" placeholder="e.g. My RSSI is -78 but expected -55, what should I check?" style="flex:1"></textarea>
+    </div>
+    <div class="row">
+      <input type="file" id="img" accept="image/*" capture="environment" style="flex:1">
+      <button class="b p" id="ask">Send</button>
+      <button class="b" id="clearChat">New chat</button>
+    </div>
+    <div class="row">
+      <button class="b" data-q="Review my link plan. Is it viable? What would you change (height, antenna, channel width)?">Review plan</button>
+      <button class="b" data-q="Look at my RSSI log and live readings. Am I on the main lobe? Which way should I move next?">Am I on the main lobe?</button>
+      <button class="b" data-q="My two chains are unbalanced. Walk me through troubleshooting step by step.">Chain imbalance</button>
+    </div>
+  </div>
+</section>
+</main>
+
+<nav>
+  <button data-tab="plan" class="on"><b>🗺</b>Plan</button>
+  <button data-tab="radios"><b>📻</b>Radios</button>
+  <button data-tab="align"><b>🧭</b>Align</button>
+  <button data-tab="net"><b>📶</b>Network</button>
+  <button data-tab="feed"><b>📡</b>Dish/Feed</button>
+  <button data-tab="ai"><b>🤖</b>AI</button>
+</nav>
+
+<script type="module" src="./main.js"></script>
+</body>
+</html>

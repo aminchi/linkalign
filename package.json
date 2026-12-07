@@ -1,0 +1,101 @@
+{
+  "name": "linkalign",
+  "productName": "LinkAlign",
+  "version": "1.0.0",
+  "description": "Point-to-point radio link planning and alignment",
+  "author": "LinkAlign",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "desktop": "vite build && electron .",
+    "dist:linux": "vite build && electron-builder --linux",
+    "dist:win": "vite build && electron-builder --win",
+    "android:sync": "vite build && cap sync android",
+    "android:apk": "vite build && cap sync android && cd android && ./gradlew assembleDebug",
+    "ios:sync": "vite build && cap sync ios",
+    "dist:mac": "vite build && electron-builder --mac"
+  },
+  "build": {
+    "appId": "app.linkalign",
+    "productName": "LinkAlign",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "package.json"
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Network",
+      "icon": "build/icon.png",
+      "maintainer": "LinkAlign <noreply@linkalign.app>",
+      "syncDesktopName": true
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.utilities",
+      "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "LinkAlign scans your local network to find radios and read their live link status.",
+        "NSLocationUsageDescription": "LinkAlign uses your location to place sites on the map."
+      }
+    },
+    "dmg": {
+      "artifactName": "LinkAlign-${version}-${arch}.dmg"
+    }
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@capacitor/core": "^9.1.0",
+    "@capacitor/geolocation": "^9.0.0",
+    "leaflet": "^1.9.4"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^9.1.0",
+    "@capacitor/cli": "^9.1.0",
+    "@capacitor/ios": "^9.1.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "vite": "^8.4.1"
+  },
+  "homepage": "https://github.com/aminchi/linkalign",
+  "desktopName": "linkalign.desktop"
+}

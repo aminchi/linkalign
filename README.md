@@ -1,0 +1,77 @@
+# LinkAlign – PtP radio link planning & alignment
+
+One codebase (`src/`), five apps:
+
+| Platform | Technology | Output |
+|---|---|---|
+| Linux | Electron | `release/LinkAlign-1.0.0.AppImage`, `release/linkalign_1.0.0_amd64.deb` |
+| Windows | Electron | `release/LinkAlign-1.0.0-win.zip` (portable); installer `.exe` from CI |
+| macOS | Electron | `LinkAlign-1.0.0-arm64.dmg` / `-x64.dmg` (from CI, needs a Mac) |
+| Android | Capacitor | `LinkAlign-android-debug.apk` |
+| iPhone | Capacitor | Xcode project in `ios/` (needs a Mac or the CI Mac runner) |
+
+The live alignment features (compass, tilt, voice and tone guide) need phone sensors, so they only work on **Android and iPhone**. The desktop apps cover planning, terrain and Fresnel analysis, the dish calculator and the AI assistant.
+
+## Features
+- **Plan (network designer):** add sites by tapping the map or at your GPS position, drag them to move, delete them. Each site holds one or more radios (model, label, height, Tx power, cable loss), which you can add or remove. Link any two radios on different sites. Each link gets its own terrain profile, both-direction RSSI, fade margin, capacity, Fresnel clearance, height advice and alignment angles. Warnings flag a radio family mismatch, an out-of-band frequency or an unsupported channel width. Map lines are green, amber or red by link quality, dashed until terrain is loaded. Projects can be saved on the device or exported and imported as JSON.
+- **Radios (library):** built-in Ubiquiti airMAX AC, LTU and airFiber models plus generic radios, searchable and filterable by family. Duplicate any model to adjust it, or add, edit and delete your own. A model that's in use can't be deleted. **Built-in specs are approximate, so check them against the datasheet.**
+- **UISP Design Center:** import a design exported from [design.uisp.com](https://design.uisp.com/) as KMZ/KML (Plan tab → *Import design*). Points become sites, and lines between them become links. Device names such as "PowerBeam 5AC Gen2" are matched to the radio library. Heights, frequencies and channel widths are read from the descriptions when present. The import is saved as a project automatically. *Export KMZ* writes the plan back out (sites, links coloured by quality, link budget summary) for Design Center or Google Earth. Design Center has no public API, so the exchange goes through files. Use the JSON export for a lossless LinkAlign backup.
+- **Network (scan & connect):** finds Ubiquiti radios on the local network with Ubiquiti's discovery protocol (UDP 10001), and lists hostname, model, IP, MAC, SSID, mode and firmware. Radios on another subnet can be probed by IP. **Connect** logs in to airOS (8.x via `/api/auth`, 6.x via `/login.cgi`) and polls `status.cgi` every second. It shows signal, chain RSSI, remote signal, noise, SNR, frequency/width, distance, rates and airMAX quality/capacity, with a live chart, and compares them with the plan's expected RSSI. **Feed RSSI to Align tab** fills the peaking log's chain values live. **➕ Plan** adds a found radio to a site with its model matched. Works in the **desktop and Android** apps. Browsers and iPhone can't send UDP broadcasts or accept the radios' self-signed certificates. airFiber, LTU and UISP-firmware devices are found by the scan but use a different login: open their web UI instead.
+- **Accurate site coordinates from the radios (Network tab → connect → Radio location):** lists every position found for the connected radio and the far end. Sources: the radio's own GPS (with satellites, HDOP and a ±m estimate), the location saved in the radio (*System → Location*), the far-end radio (logged into over the link with the same login), and your phone's GPS averaged for 30 s while standing at the radio. *Set site* moves the site on the map, re-reads ground height and terrain, and the site card records where the position came from. The app also compares the link distance the radio measures with the distance between the two sites in the plan, and warns when they disagree (the radio's figure is only good to about ±100 m).
+- **Voice guide (Align tab):** press *🗣 Voice guide* and the phone speaks one instruction at a time, so you can keep your eyes on the radio. It says which way to pan first ("Right 12 degrees"), then tilt ("Pan is good. Tilt down 1.5 degrees"). On target it says "On target. Lock the bolts". If a radio is connected in the Network tab, it then reads out the live signal ("Signal minus 58"). It speaks again when the error changes or every few seconds, and warns if the radio is knocked off target. Android uses the system text-to-speech engine, desktop and iPhone the built-in speech voices. On Linux, install `speech-dispatcher` and `espeak-ng` if there are no voices. The tone guide is still there and quietens while the voice speaks.
+- **Light and dark mode:** the header button switches between 🖥 Auto (follows the phone or computer setting), ☀️ Light and 🌙 Dark. The choice is remembered. Light mode is easier to read in direct sunlight on a roof or tower.
+- **Align, Dish/Feed, AI:** as before. Pick which link end you're standing at, or use "Align at …" from the link details.
+
+## Project layout
+```
+src/            the app (index.html, main.js, catalog.js = radio library, uisp.js = Design Center KMZ import/export,
+                radionet.js = radio discovery + airOS client, style.css)
+electron/       desktop shell (main.cjs, preload.cjs, net.cjs = UDP discovery + HTTPS to radios)
+android/.../RadioNetPlugin.java   the same network access on Android
+android/ ios/   native projects generated by Capacitor
+build/ assets/  icons and splash screens
+.github/workflows/build.yml   builds all 4 platforms in the cloud
+```
+
+## Toolchain on this machine
+Node.js and JDK 21 are installed in user space:
+```
+export PATH=~/.local/opt/node/bin:$PATH
+export JAVA_HOME=~/.local/opt/jdk21
+export ANDROID_HOME=~/Android/Sdk
+```
+
+## Building locally
+```
+npm install
+npm run dev          # browser preview at http://localhost:5173
+npm run desktop      # run the desktop app
+npm run dist:linux   # AppImage + .deb  -> release/
+npx electron-builder --win zip   # Windows portable zip (the .exe installer needs Windows or Wine)
+npm run dist:mac     # macOS .dmg + .zip (Apple Silicon + Intel) – only on a Mac
+npm run android:apk  # Android debug APK -> android/app/build/outputs/apk/debug/
+npm run ios:sync     # then open ios/App/App.xcodeproj in Xcode on a Mac
+```
+After changing anything in `src/`, run `npx cap sync` so Android and iOS pick it up.
+
+## Building everything in the cloud (recommended for Windows + iPhone)
+1. Push this folder to a GitHub repository.
+2. **Actions → Build all platforms** runs automatically. Download the five builds from the run's *Artifacts*.
+3. Push a tag such as `v1.0.0` to also publish them as a GitHub Release.
+
+## Installing
+- **Linux:** `chmod +x LinkAlign-*.AppImage && ./LinkAlign-*.AppImage`, or `sudo apt install ./linkalign_*.deb`.
+- **macOS:** open the `.dmg` and drag LinkAlign to Applications. The app is not notarized, so the first time right-click it → *Open*. Allow *Local Network* when asked, so the app can find radios.
+- **Windows:** unzip and run `LinkAlign.exe`, or run the installer from CI. Windows SmartScreen will warn because the app isn't code-signed.
+- **Android:** copy the APK to the phone, open it and allow "install unknown apps". Publishing on Google Play needs a signed release bundle (`./gradlew bundleRelease` with your keystore).
+- **iPhone:** Apple only allows signed apps. Either:
+  - open `ios/App/App.xcodeproj` in Xcode on a Mac, pick your Apple ID team under *Signing*, and run it on your iPhone (a free Apple ID works for 7 days; a $99/yr developer account is needed for longer or for TestFlight/App Store), or
+  - sign the unsigned `.ipa` from CI with a sideloading tool that uses your own Apple ID.
+
+## Notes
+- **AI assistant:** needs an Anthropic API key (console.anthropic.com), stored only on the device.
+- **Terrain:** comes from the Open-Meteo elevation API (~90 m DEM), which excludes buildings and trees, so enter those as clutter height. Site coordinates are sent to that API.
+- **Compass:** can be off by 5–20° near steel. Use it for coarse aim, then peak on RSSI.
+- **Estimates:** capacity figures and radio presets are approximate. Check datasheets and local EIRP limits.
+- **Radio access security:** the native network layer skips certificate checks (radios use self-signed certificates). So it only talks to private (10/8, 172.16/12, 192.168/16), CGNAT (100.64/10) and link-local addresses. Radio passwords are kept in memory only.
+- **Desktop GPS:** usually unavailable on desktop. Enter coordinates or click the map.

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">LinkAlign</string>
+    <string name="title_activity_main">LinkAlign</string>
+    <string name="package_name">app.linkalign</string>
+    <string name="custom_url_scheme">app.linkalign</string>
+</resources>
