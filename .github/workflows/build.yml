@@ -132,5 +132,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { path: out, merge-multiple: true }
+      # copies with fixed names, so ".../releases/latest/download/<name>" links (README, INSTALL.md) always get the newest version
+      - name: Add fixed-name copies
+        run: |
+          cd out
+          one() { set -- $1; [ -f "$1" ] && cp "$1" "$2" && echo "$1 -> $2" || { echo "missing $1"; exit 1; }; }
+          one "LinkAlign.Setup.*.exe LinkAlign-Windows-Setup.exe"
+          one "LinkAlign.[0-9]*.exe LinkAlign-Windows-Portable.exe"
+          one "LinkAlign-*-arm64.dmg LinkAlign-Mac-AppleChip.dmg"
+          one "LinkAlign-*-x64.dmg LinkAlign-Mac-Intel.dmg"
+          one "linkalign_*_amd64.deb LinkAlign-Linux.deb"
+          one "LinkAlign-*.AppImage LinkAlign-Linux.AppImage"
       - uses: softprops/action-gh-release@v2
         with: { files: out/* }

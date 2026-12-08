@@ -1,19 +1,18 @@
 # Installing LinkAlign
 
-LinkAlign is free. Download it from the **Releases** page:
-**https://github.com/aminchi/linkalign/releases/latest**
-
-Scroll down to **Assets** and pick the file for your device:
+LinkAlign is free. Click the file for your device below. The links always download the newest version, from the official **[Releases page](https://github.com/aminchi/linkalign/releases/latest)**.
 
 | Your device | Download this file |
 |---|---|
-| Windows 10 / 11 (64-bit) | `LinkAlign.Setup.1.0.3.exe` (installer) – or `LinkAlign.1.0.3.exe` (portable, no install) |
-| Mac with Apple chip (M1, M2, M3, M4…) | `LinkAlign-1.0.3-arm64.dmg` |
-| Mac with Intel chip | `LinkAlign-1.0.3-x64.dmg` |
-| Ubuntu, Debian, Linux Mint, Kali | `linkalign_1.0.3_amd64.deb` |
-| Any other Linux (64-bit) | `LinkAlign-1.0.3.AppImage` |
-| Android 8.0 or newer | `LinkAlign-android.apk` |
-| iPhone / iPad, iOS 16 or newer | `LinkAlign-ios-unsigned.ipa` (needs extra steps – see below) |
+| Windows 10 / 11 (64-bit) | **[LinkAlign-Windows-Setup.exe](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Windows-Setup.exe)** (installer) – or [LinkAlign-Windows-Portable.exe](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Windows-Portable.exe) (portable, no install) |
+| Mac with Apple chip (M1, M2, M3, M4…) | **[LinkAlign-Mac-AppleChip.dmg](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Mac-AppleChip.dmg)** |
+| Mac with Intel chip | **[LinkAlign-Mac-Intel.dmg](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Mac-Intel.dmg)** |
+| Ubuntu, Debian, Linux Mint, Kali | **[LinkAlign-Linux.deb](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Linux.deb)** |
+| Any other Linux (64-bit) | **[LinkAlign-Linux.AppImage](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Linux.AppImage)** |
+| Android 8.0 or newer | **[LinkAlign-android.apk](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-android.apk)** |
+| iPhone / iPad, iOS 16 or newer | **[LinkAlign-ios-unsigned.ipa](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-ios-unsigned.ipa)** (needs extra steps – see below) |
+
+These links always download the newest version. The Releases page also has the same files with the version number in their names.
 
 > **Which apps do what?** The **phone apps** do everything, including live alignment with the compass, tilt sensor and voice guide. The **computer apps** do planning, terrain and Fresnel checks, radio scanning, the dish calculator and the AI assistant, but not live alignment (computers have no compass or tilt sensor). Scanning the network for radios works on computers and Android, not yet on iPhone.
 
@@ -26,7 +25,7 @@ Not sure which Mac you have? Click the Apple menu → **About This Mac**. "Chip:
 ## Windows
 
 ### Installer (recommended)
-1. Download **`LinkAlign.Setup.1.0.3.exe`**.
+1. Download **`LinkAlign-Windows-Setup.exe`**.
 2. Open your **Downloads** folder and double-click the file.
 3. If a blue box says **"Windows protected your PC"**, click **More info**, then **Run anyway**.
 4. Choose **Only for me** (no admin needed) or **Anyone who uses this computer**, then **Next**.
@@ -36,7 +35,7 @@ Not sure which Mac you have? Click the Apple menu → **About This Mac**. "Chip:
 From now on, open it from the **Start menu** (type *LinkAlign*) or the **desktop shortcut**.
 
 ### Portable (no install)
-1. Download **`LinkAlign.1.0.3.exe`** and put it anywhere, e.g. on a USB stick.
+1. Download **`LinkAlign-Windows-Portable.exe`** and put it anywhere, e.g. on a USB stick.
 2. Double-click it. If SmartScreen warns, click **More info → Run anyway**.
 
 ### Firewall prompt
@@ -67,28 +66,28 @@ xattr -dr com.apple.quarantine /Applications/LinkAlign.app
 ## Linux
 
 ### Ubuntu, Debian, Mint, Kali (.deb – recommended)
-1. Download **`linkalign_1.0.3_amd64.deb`**.
+1. Download **`LinkAlign-Linux.deb`**.
 2. Open a terminal in your Downloads folder and run:
    ```
-   sudo apt install ./linkalign_1.0.3_amd64.deb
+   sudo apt install ./LinkAlign-Linux.deb
    ```
    (Or double-click the file and click **Install** in your software centre.)
 3. Open **LinkAlign** from your applications menu (under **Network** or **Internet**), or type `linkalign` in a terminal.
 
 ### Any distribution (AppImage)
-1. Download **`LinkAlign-1.0.3.AppImage`**.
+1. Download **`LinkAlign-Linux.AppImage`**.
 2. Make it runnable: right-click → **Properties → Permissions → Allow executing as program**, or in a terminal:
    ```
-   chmod +x LinkAlign-1.0.3.AppImage
+   chmod +x LinkAlign-Linux.AppImage
    ```
-3. Double-click it, or run `./LinkAlign-1.0.3.AppImage`.
+3. Double-click it, or run `./LinkAlign-Linux.AppImage`.
 
 If nothing happens or you see **"dlopen(): error loading libfuse.so.2"**, install FUSE 2:
 - Ubuntu 24.04 and newer: `sudo apt install libfuse2t64`
 - Ubuntu 22.04, Debian, Mint, Kali: `sudo apt install libfuse2`
 - Fedora: `sudo dnf install fuse-libs`
 
-Or run it without FUSE: `APPIMAGE_EXTRACT_AND_RUN=1 ./LinkAlign-1.0.3.AppImage`
+Or run it without FUSE: `APPIMAGE_EXTRACT_AND_RUN=1 ./LinkAlign-Linux.AppImage`
 
 ### Using a USB GPS on Linux
 Your user must be allowed to use serial ports. Run this once, then **log out and back in**:
@@ -171,7 +170,7 @@ Saved projects stay on the device. Use **⬇ Export** to back them up or move th
 
 ## Updating
 
-Download the new file from the Releases page and install it the same way. Your saved projects are kept (on Android, the one-time move from 1.0.0 is the exception: see the Android note above). On Windows, the installer replaces the old version; on Linux, `sudo apt install ./linkalign_<version>_amd64.deb` upgrades it.
+Download the new file with the same link as above and install it the same way. Your saved projects are kept (on Android, the one-time move from 1.0.0 is the exception: see the Android note above). On Windows, the installer replaces the old version; on Linux, `sudo apt install ./LinkAlign-Linux.deb` upgrades it.
 
 ## Uninstalling
 

@@ -1,0 +1,27 @@
+# Adds copies of a release's installers under fixed names (LinkAlign-Windows-Setup.exe, …), so the
+# ".../releases/latest/download/<name>" links in README.md and INSTALL.md always get the newest version.
+# New releases get them from build.yml; run this by hand (Actions → Add fixed-name downloads) for older ones.
+name: Add fixed-name downloads
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Release tag, e.g. v1.0.3", required: true }
+permissions: { contents: write }
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Copy installers under fixed names
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.tag }}" }
+        run: |
+          mkdir out && cd out
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p 'LinkAlign.Setup.*.exe' -p 'LinkAlign.[0-9]*.exe' -p 'LinkAlign-*-arm64.dmg' -p 'LinkAlign-*-x64.dmg' -p 'linkalign_*_amd64.deb' -p 'LinkAlign-*.AppImage'
+          ls -la
+          one() { set -- $1; [ -f "$1" ] && cp "$1" "../$2" && echo "$1 -> $2" || { echo "missing $1"; exit 1; }; }
+          one "LinkAlign.Setup.*.exe LinkAlign-Windows-Setup.exe"
+          one "LinkAlign.[0-9]*.exe LinkAlign-Windows-Portable.exe"
+          one "LinkAlign-*-arm64.dmg LinkAlign-Mac-AppleChip.dmg"
+          one "LinkAlign-*-x64.dmg LinkAlign-Mac-Intel.dmg"
+          one "linkalign_*_amd64.deb LinkAlign-Linux.deb"
+          one "LinkAlign-*.AppImage LinkAlign-Linux.AppImage"
+          cd .. && gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber LinkAlign-Windows-Setup.exe LinkAlign-Windows-Portable.exe LinkAlign-Mac-AppleChip.dmg LinkAlign-Mac-Intel.dmg LinkAlign-Linux.deb LinkAlign-Linux.AppImage

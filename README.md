@@ -1,6 +1,81 @@
 # LinkAlign – PtP radio link planning & alignment
 
-**Just want to use the app?** Follow the step-by-step guide in **[INSTALL.md](INSTALL.md)**: download, install on Windows, macOS, Linux, Android or iPhone, first steps, updating and troubleshooting.
+Free app for planning point-to-point radio links (Ubiquiti airMAX, LTU, airFiber and others) and aiming the antennas on site: terrain and Fresnel checks, a live compass and tilt guide with a voice and a colour signal meter, and a direct connection to the radios.
+
+## ⬇ Download
+
+These links always download the **newest version** ([all releases and what's new](https://github.com/aminchi/linkalign/releases/latest)).
+
+| Your device | Download |
+|---|---|
+| 📱 **Android** 8.0 or newer | **[LinkAlign-android.apk](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-android.apk)** |
+| 🪟 **Windows** 10 / 11 | **[Installer](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Windows-Setup.exe)** (recommended) · [Portable, no install](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Windows-Portable.exe) |
+| 🍎 **Mac** with Apple chip (M1–M4) | **[LinkAlign-Mac-AppleChip.dmg](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Mac-AppleChip.dmg)** |
+| 🍎 **Mac** with Intel chip | **[LinkAlign-Mac-Intel.dmg](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Mac-Intel.dmg)** |
+| 🐧 **Linux:** Ubuntu, Debian, Mint, Kali | **[LinkAlign-Linux.deb](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Linux.deb)** |
+| 🐧 **Linux:** any other | **[LinkAlign-Linux.AppImage](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Linux.AppImage)** |
+| 📲 **iPhone / iPad** iOS 16+ | [LinkAlign-ios-unsigned.ipa](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-ios-unsigned.ipa) (installed with a computer, see the guide) |
+
+The **phone apps** do everything, including live alignment with the compass, tilt sensor and voice guide. The **computer apps** do planning, terrain checks, radio scanning and connecting, and the AI assistant, but not live alignment.
+
+## 🛠 Install, step by step
+
+The first time, each system shows a security warning, because LinkAlign isn't signed with paid store certificates yet. That's expected: the steps below get past it. **Full guide, with updating, uninstalling and troubleshooting: [INSTALL.md](INSTALL.md).**
+
+<details open><summary><b>📱 Android</b></summary>
+
+1. On the phone, open this page in **Chrome** and tap **[LinkAlign-android.apk](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-android.apk)**.
+2. When it has downloaded, tap **Open** (or find it in **Files → Downloads**).
+3. If Android says it isn't allowed to install apps from this source, tap **Settings**, turn on **Allow from this source**, and go back.
+4. Tap **Install** (or **Update**: your projects are kept). If **Play Protect** warns, tap **More details → Install anyway**.
+5. Tap **Open** and allow **Location** (*While using the app*, **Precise** on).
+</details>
+
+<details><summary><b>🪟 Windows</b></summary>
+
+1. Download the **[installer](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Windows-Setup.exe)** and double-click it.
+2. If **"Windows protected your PC"** appears, click **More info → Run anyway**.
+3. Choose **Only for me** → **Next** → **Install** → **Finish**. LinkAlign is now in the **Start menu**.
+4. The first time you scan for radios, tick **Private networks** → **Allow access** in the firewall prompt.
+</details>
+
+<details><summary><b>🍎 Mac</b></summary>
+
+1. Download the [Apple chip](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Mac-AppleChip.dmg) or [Intel](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Mac-Intel.dmg) version (Apple menu → **About This Mac** tells you which).
+2. Open the `.dmg` and drag **LinkAlign** onto **Applications**.
+3. Open it. When macOS says it can't verify the app, click **Done**.
+4. **System Settings → Privacy & Security** → scroll down → **Open Anyway** → enter your password.
+5. Allow **Local Network** and **Location** when asked.
+</details>
+
+<details><summary><b>🐧 Linux</b></summary>
+
+1. Download **[LinkAlign-Linux.deb](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Linux.deb)**.
+2. In a terminal in your Downloads folder, run: `sudo apt install ./LinkAlign-Linux.deb`
+3. Open **LinkAlign** from the applications menu.
+
+Other distributions: download the [AppImage](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-Linux.AppImage), run `chmod +x LinkAlign-Linux.AppImage`, then double-click it.
+</details>
+
+<details><summary><b>📲 iPhone / iPad</b></summary>
+
+Not on the App Store yet. Install it with a free Apple ID, a computer and a USB cable:
+1. On the computer, download the **[.ipa](https://github.com/aminchi/linkalign/releases/latest/download/LinkAlign-ios-unsigned.ipa)** and install **Sideloadly**.
+2. Connect the iPhone, tap **Trust This Computer**, choose the `.ipa` in Sideloadly, enter your Apple ID and click **Start**.
+3. On the iPhone: **Settings → Privacy & Security → Developer Mode → On** (restart), then **Settings → General → VPN & Device Management** → your Apple ID → **Trust**.
+
+With a free Apple ID the app must be reinstalled every 7 days. Details in [INSTALL.md](INSTALL.md#iphone--ipad).
+</details>
+
+**First steps:** in the **Plan** tab press **➕ Add site** and tap the map, add a second site, then **🔗 Link sites**. Tap the link to see distance, signal and the terrain profile. On site, open **Align** on your phone and follow the arrows and the voice.
+
+**Natural-sounding voice on a computer (optional):** [install Piper](INSTALL.md#natural-voice-on-a-computer-optional).
+
+Problems? [Open an issue](https://github.com/aminchi/linkalign/issues) and say which device you use.
+
+---
+
+# For developers
 
 One codebase (`src/`), five apps:
 
