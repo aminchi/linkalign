@@ -37,6 +37,11 @@ button.b:disabled{opacity:.5}
 .kv b{font-size:17px}
 .ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.mut{color:var(--mut)}
 #map{height:100%;min-height:280px}
+.ws-map.full{position:fixed;inset:0;z-index:1500;background:var(--bg);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.ws-map.full #map{height:100%}
+body.map-full{overflow:hidden}
+a.map-fs{font-size:20px;font-weight:700;line-height:30px!important;text-align:center;cursor:pointer}
+.leaflet-touch a.map-fs{line-height:30px!important}
 canvas{width:100%;background:var(--field);border-radius:8px;border:1px solid var(--line)}
 .big{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .dial{background:var(--field);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center}
@@ -53,6 +58,11 @@ canvas{width:100%;background:var(--field);border-radius:8px;border:1px solid var
 .sigm-target{position:absolute;top:-4px;margin-left:-7px;width:0;height:0;border:7px solid transparent;border-top-color:var(--txt);display:none}
 .sigm-scale{display:flex;justify-content:space-between;font-size:11px;color:var(--mut)}
 #sigMeter.flash .sigm-main{animation:sigflash .6s}@keyframes sigflash{50%{transform:scale(1.02)}}
+.mr-form{background:var(--field);margin:10px 0}
+.chk{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px}.chk input{width:auto}
+#mrTable td{vertical-align:middle}#mrTable .acts{white-space:nowrap;text-align:right}
+details.vs{margin:0 0 10px;padding:10px 12px}details.vs summary{cursor:pointer;font-weight:700}
+details.vs input[type=range]{width:100%;padding:0;accent-color:var(--acc)}
 .lock{padding:12px;border-radius:12px;text-align:center;font-weight:800;font-size:20px;margin-bottom:10px}
 .chat{height:46vh;overflow:auto;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:8px}
 .msg{margin:6px 0;padding:8px 10px;border-radius:10px;white-space:pre-wrap;max-width:92%}

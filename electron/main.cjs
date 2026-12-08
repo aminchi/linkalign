@@ -1,6 +1,9 @@
 // Desktop shell (Linux / Windows). The phone-only sensor features (compass, tilt)
 // are unavailable on desktop; planning, dish calculator and the AI assistant work.
 const { app, BrowserWindow, shell, session, ipcMain, nativeTheme } = require("electron");
+// Linux: Chromium only uses speech-dispatcher (espeak-ng etc.) for speechSynthesis when asked to –
+// without this the voice guide finds no voices and switches itself off
+if (process.platform === "linux") app.commandLine.appendSwitch("enable-speech-dispatcher");
 const path = require("path");
 const radioNet = require("./net.cjs");
 
@@ -19,6 +22,7 @@ function createWindow() {
 app.whenReady().then(() => {
   radioNet.register(ipcMain); // radio discovery + HTTPS to radios (see net.cjs)
   require("./gps.cjs").register({ ipcMain, session: session.defaultSession }); // USB GPS: serial port chooser + gpsd
+  require("./piper.cjs").register(ipcMain); // natural Piper voices for the voice guide, if installed
   // allow only the permissions the app uses
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(["geolocation", "media"].includes(perm)));
   createWindow();

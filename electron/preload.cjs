@@ -7,6 +7,12 @@ contextBridge.exposeInMainWorld("linkalignNet", {
   http: req => ipcRenderer.invoke("net:http", req),
 });
 
+// Natural voices (Piper TTS, if installed) – see electron/piper.cjs
+contextBridge.exposeInMainWorld("linkalignPiper", {
+  voices: () => ipcRenderer.invoke("piper:voices"),
+  speak: req => ipcRenderer.invoke("piper:speak", req),
+});
+
 // USB GPS: serial port chooser (Web Serial) and gpsd stream – see electron/gps.cjs
 contextBridge.exposeInMainWorld("linkalignGps", {
   onChoosePort: cb => { ipcRenderer.removeAllListeners("serial:choose"); ipcRenderer.on("serial:choose", (_e, ports) => cb(ports)); },

@@ -190,6 +190,17 @@
   </div>
 
   <div class="note" id="voiceStatus" style="margin:-4px 0 10px"></div>
+  <details class="card vs" id="voiceSet">
+    <summary>⚙ Voice settings <span class="mut" id="vsSummary"></span></summary>
+    <div class="grid" style="margin-top:8px">
+      <div><label>Language</label><select id="vsLang"></select></div>
+      <div><label>Voice</label><select id="vsVoice"></select></div>
+      <div><label>Speed <b id="vsRateV"></b></label><input id="vsRate" type="range" min="0.6" max="1.8" step="0.05"></div>
+      <div><label>Pitch <b id="vsPitchV"></b> <span class="mut" id="vsPitchNote"></span></label><input id="vsPitch" type="range" min="0.5" max="1.6" step="0.05"></div>
+    </div>
+    <div class="row"><button class="b p" id="vsTest">▶ Test voice</button><button class="b" id="vsReset">↺ Default voice</button><span class="note" id="vsMsg" style="margin:0"></span></div>
+    <div class="note">The guide speaks English, so an English voice sounds best. Voices come from this device: on Android add more under <b>Settings → Text-to-speech</b>; on Linux they come from espeak-ng, and natural-sounding <b>★ Piper</b> voices are used when Piper is installed (see the README).</div>
+  </details>
   <div class="lock" id="lock">Sensors not started</div>
   <div class="big">
     <div class="dial"><div class="sub">PAN (left/right)</div><div class="arrow" id="panArrow">·</div><div class="cmd" id="panCmd">–</div><div class="sub" id="panSub"></div></div>
@@ -228,6 +239,23 @@
 
 <!-- ================= NETWORK (scan & connect to radios) ================= -->
 <section class="tab" id="t-net">
+  <div class="card" id="myRadios">
+    <div class="row" style="justify-content:space-between;margin-top:0"><h2 style="margin:0">⭐ My radios</h2><button class="b p" id="mrAdd">➕ Add radio by IP</button></div>
+    <div class="card mr-form" id="mrForm" style="display:none">
+      <h3 id="mrFormTitle" style="margin:0 0 8px">Add radio</h3>
+      <div class="grid">
+        <div><label>Name</label><input id="mrName" placeholder="e.g. Central Hill – Main2"></div>
+        <div><label>IP address</label><input id="mrIp" placeholder="e.g. 192.168.1.20" inputmode="decimal" autocomplete="off"></div>
+        <div><label>Username</label><input id="mrUser" value="ubnt" autocomplete="off"></div>
+        <div><label>Password (optional)</label><input id="mrPass" type="password" autocomplete="new-password" placeholder="ask each time"></div>
+      </div>
+      <label class="chk"><input type="checkbox" id="mrRemember"> Remember the password on this device <span class="mut">(stored unencrypted in the app's storage – only on a device you trust)</span></label>
+      <div class="row"><button class="b p" id="mrSave">💾 Save</button><button class="b" id="mrSaveConnect">💾 Save &amp; connect</button><button class="b" id="mrCancel">Cancel</button><span class="note" id="mrMsg" style="margin:0"></span></div>
+    </div>
+    <div style="overflow-x:auto"><table id="mrTable"></table></div>
+    <div class="note" id="mrEmpty">No saved radios yet. Press <b>➕ Add radio by IP</b>, or <b>⭐ Save</b> one from the scan results or the live panel. Use a radio's management IP (private addresses only, e.g. 192.168.x.x, 10.x.x.x, 172.16–31.x.x); add <b>:port</b> if it doesn't use 443.</div>
+  </div>
+
   <div class="card">
     <h2>Radios on the network</h2>
     <div class="note" id="netBackend" style="margin-top:0"></div>
@@ -278,6 +306,7 @@
       <button class="b p" id="netFeed">🧭 Feed RSSI to Align tab: off</button>
       <button class="b" id="netHelp" title="Ask the AI to diagnose this link from the radio's live readings">🆘 Help me align</button>
       <button class="b" id="netWeb">↗ Open web UI</button>
+      <button class="b" id="netSaveCur">⭐ Save to My radios</button>
       <button class="b del" id="netDisconnect">Disconnect</button>
     </div>
   </div>

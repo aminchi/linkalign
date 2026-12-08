@@ -9,7 +9,7 @@ import "./style.css";
 import { BUILTIN_RADIOS, allRadios, radioById, customRadios, saveCustomRadios, hiddenRadios, setRadioHidden } from "./catalog.js";
 import { importDesignFile, projectToKmz, matchRadio } from "./uisp.js";
 import { backend as netBackend, scan as netScan, connectRadio } from "./radionet.js";
-import { speech } from "./speech.js";
+import { speech, voiceSettings } from "./speech.js";
 import { usbGps, usbGpsSupported, describePort } from "./usbgps.js";
 
 L.Icon.Default.mergeOptions({ iconUrl, iconRetinaUrl, shadowUrl });
@@ -697,6 +697,38 @@ function sizeWorkspace() {
 }
 addEventListener("resize", sizeWorkspace);
 
+// ---- full-screen map: ⛶ button under the zoom buttons. The map fills the app window (and, where the
+// system allows, the whole screen); ⤡ or Esc goes back. Site/link details show again when you exit.
+const fsBtn = L.Control.extend({
+  options: { position: "topleft" },
+  onAdd() {
+    const box = L.DomUtil.create("div", "leaflet-bar"), a = L.DomUtil.create("a", "map-fs", box);
+    a.href = "#"; a.setAttribute("role", "button");
+    L.DomEvent.disableClickPropagation(box);
+    L.DomEvent.on(a, "click", e => { L.DomEvent.preventDefault(e); setMapFull(!mapFull); });
+    this.a = a; return box;
+  },
+});
+const fsCtl = new fsBtn().addTo(map);
+let mapFull = false;
+function setMapFull(on) {
+  if (on === mapFull) return;
+  mapFull = on;
+  document.querySelector(".ws-map").classList.toggle("full", on); document.body.classList.toggle("map-full", on);
+  fsCtl.a.textContent = on ? "⤡" : "⛶";
+  fsCtl.a.title = on ? "Exit full screen (Esc)" : "Full screen map";
+  fsCtl.a.setAttribute("aria-label", fsCtl.a.title);
+  const de = document.documentElement;
+  if (on && de.requestFullscreen && !document.fullscreenElement) de.requestFullscreen({ navigationUI: "hide" }).catch(() => { }); // app window is enough if refused
+  if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => { });
+  setTimeout(() => map.invalidateSize(), 60); setTimeout(() => map.invalidateSize(), 400);
+}
+Object.assign(fsCtl.a, { textContent: "⛶", title: "Full screen map" }); fsCtl.a.setAttribute("aria-label", "Full screen map");
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && mapFull) setMapFull(false); });
+addEventListener("keydown", e => { if (e.key === "Escape" && mapFull && !document.querySelector("dialog[open]")) setMapFull(false); });
+// switching tab ends full screen
+document.querySelectorAll("nav [data-tab]").forEach(b => b.addEventListener("click", () => setMapFull(false)));
+
 // ---------------------------------------------------------------- radio picker (product catalog)
 const PK_KINDS = { "": "All", ptp: "📡 Backhaul / PtP", sector: "📶 Sector / AP", cpe: "🏠 Client / CPE", mmw: "⚡ 24–60 GHz" };
 let pk = { kind: "", vendor: "", onPick: null, current: null };
@@ -1033,6 +1065,51 @@ $("voiceBtn").onclick = async () => {
   speech.say(sens.head == null ? "Voice guide on. Press start sensors." : "Voice guide on.");
 };
 
+// ---- ⚙ voice settings: language → voice, speed, pitch (saved on this device)
+let vsList = null;
+const langName = (() => { let dn = null; try { dn = new Intl.DisplayNames([navigator.language || "en", "en"], { type: "language" }); } catch { }
+  return tag => { if (!tag) return "Other"; try { return dn?.of(tag) || tag; } catch { return tag; } }; })();
+const vsLangOf = v => (v.lang || "").replace("_", "-");
+function vsLabel(v) { return (v.natural ? "★ " : "") + v.name + (v.natural ? " – natural voice" : "") + (v.note ? ` (${v.note})` : ""); }
+function vsCurrent() { return vsList?.find(v => v.id === voiceSettings.voice) || null; }
+function vsSummary() {
+  const v = vsCurrent();
+  speech.isNatural().then(n => { $("vsPitch").disabled = n; $("vsPitchNote").textContent = n ? "(not for natural voices)" : ""; });
+  $("vsSummary").textContent = `– ${v ? `${v.name}, ${langName(vsLangOf(v))}` : "automatic"} · speed ${voiceSettings.rate.toFixed(2)}`;
+}
+function vsFillVoices(lang, keep = true) {
+  const vs = vsList.filter(v => vsLangOf(v) === lang)
+    .sort((a, b) => (b.natural ? 1 : 0) - (a.natural ? 1 : 0) || (a.note ? 1 : 0) - (b.note ? 1 : 0) || (b.quality || 0) - (a.quality || 0) || (a.name.includes("+") ? 1 : 0) - (b.name.includes("+") ? 1 : 0) || a.name.localeCompare(b.name));
+  $("vsVoice").innerHTML = `<option value="">Automatic${vsList.some(v => v.natural) ? " (natural voice if there is one)" : ""}</option>` + vs.map(v => `<option value="${esc(v.id)}">${esc(vsLabel(v))}</option>`).join("");
+  $("vsVoice").value = keep && vs.some(v => v.id === voiceSettings.voice) ? voiceSettings.voice : "";
+}
+async function vsLoad() {
+  $("vsRate").value = voiceSettings.rate; $("vsPitch").value = voiceSettings.pitch;
+  $("vsRateV").textContent = "×" + voiceSettings.rate.toFixed(2); $("vsPitchV").textContent = "×" + voiceSettings.pitch.toFixed(2);
+  if (!speech.available) { $("vsMsg").textContent = "This device has no speech synthesis."; return; }
+  if (!vsList) {
+    $("vsMsg").textContent = "Loading voices…";
+    try { vsList = await speech.voices(); } catch (e) { vsList = []; $("vsMsg").textContent = "Couldn't list voices: " + e.message; return; }
+    $("vsMsg").textContent = vsList.length ? "" : "No voices found on this device.";
+  }
+  const langs = [...new Set(vsList.map(vsLangOf))].sort((a, b) => (b.startsWith("en") - a.startsWith("en")) || langName(a).localeCompare(langName(b)));
+  const cur = vsCurrent(), want = cur ? vsLangOf(cur) : langs.find(l => l.toLowerCase() === (navigator.language || "").toLowerCase()) || langs.find(l => /^en-us$/i.test(l)) || langs.find(l => l.startsWith("en")) || langs[0];
+  $("vsLang").innerHTML = langs.map(l => `<option value="${esc(l)}">${esc(langName(l))}${l.includes("-") ? ` · ${esc(l)}` : ""} (${vsList.filter(v => vsLangOf(v) === l).length})</option>`).join("");
+  if (want) $("vsLang").value = want;
+  vsFillVoices($("vsLang").value);
+  vsSummary();
+}
+const vsSample = () => speech.say("Left 5 degrees. Tilt up 2 degrees. On target. Lock the bolts.");
+$("voiceSet").addEventListener("toggle", () => { if ($("voiceSet").open) vsLoad(); });
+$("vsLang").onchange = () => { vsFillVoices($("vsLang").value, false); const first = $("vsVoice").options[1]?.value || ""; $("vsVoice").value = first; voiceSettings.voice = first; vsSummary(); vsSample(); };
+$("vsVoice").onchange = () => { voiceSettings.voice = $("vsVoice").value; vsSummary(); vsSample(); };
+$("vsRate").oninput = () => { voiceSettings.rate = +$("vsRate").value; $("vsRateV").textContent = "×" + (+$("vsRate").value).toFixed(2); vsSummary(); };
+$("vsPitch").oninput = () => { voiceSettings.pitch = +$("vsPitch").value; $("vsPitchV").textContent = "×" + (+$("vsPitch").value).toFixed(2); };
+["vsRate", "vsPitch"].forEach(id => $(id).addEventListener("change", vsSample));
+$("vsTest").onclick = vsSample;
+$("vsReset").onclick = () => { voiceSettings.voice = ""; voiceSettings.rate = 1.05; voiceSettings.pitch = 1; vsLoad().then(vsSample); };
+$("vsSummary").textContent = `– ${voiceSettings.voice ? "custom voice" : "automatic"} · speed ${voiceSettings.rate.toFixed(2)}`;
+
 function ui() {
   requestAnimationFrame(ui);
   if (sens.head == null) return;
@@ -1242,7 +1319,7 @@ function renderNetTable() {
     <td>${esc(d.ip)}${d.ips.length > 1 ? `<br><span class="mut">${d.ips.filter(x => x !== d.ip).map(esc).join(", ")}</span>` : ""}</td>
     <td>${esc(d.essid || "–")}<br><span class="mut">${esc(d.wmode || "")}${d.uptime != null ? " · up " + fmtUptime(d.uptime) : ""}</span></td>
     <td>${esc(d.firmware || d.version || "–")}${d.defaultConfig ? '<br><span class="tag">factory default</span>' : ""}</td>
-    <td style="white-space:nowrap"><button class="b p" data-net="connect" data-i="${i}">🔌 Connect</button> <button class="b" data-net="web" data-i="${i}">↗ Web UI</button> <button class="b" data-net="add" data-i="${i}">➕ Plan</button></td></tr>`).join("");
+    <td style="white-space:nowrap"><button class="b p" data-net="connect" data-i="${i}">🔌 Connect</button> <button class="b" data-net="web" data-i="${i}">↗ Web UI</button> <button class="b" data-net="add" data-i="${i}">➕ Plan</button> <button class="b" data-net="save" data-i="${i}" title="Save to My radios">⭐ Save</button></td></tr>`).join("");
 }
 $("netScan").onclick = async () => {
   const secs = Math.min(15, Math.max(1, num("netSecs") || 3));
@@ -1262,6 +1339,7 @@ $("netTable").addEventListener("click", e => {
   if (b.dataset.net === "web") openWeb(d.ip);
   if (b.dataset.net === "connect") showLogin(d.ip, d.hostname || d.model);
   if (b.dataset.net === "add") addDeviceToPlan(d);
+  if (b.dataset.net === "save") { const have = mrList.find(r => r.ip === d.ip); have ? mrOpen(have) : mrOpen(null, { ip: d.ip, name: d.hostname || "" }); }
 });
 function addDeviceToPlan(d) {
   const model = matchRadio(`${d.model} ${d.platform || ""} ${d.modelShort || ""}`, allRadios());
@@ -1280,6 +1358,79 @@ function showLogin(ip, name) {
   $("netPass").focus(); $("netLogin").scrollIntoView({ behavior: "smooth" });
 }
 $("netLoginCancel").onclick = () => { $("netLogin").style.display = "none"; };
+
+// ---- ⭐ My radios: saved radios to connect to by IP (add / edit / remove), kept on this device
+const MR_KEY = "net.saved";
+let mrList = (() => { try { return JSON.parse(localStorage.getItem(MR_KEY)) || []; } catch { return []; } })(), mrEditing = null;
+const mrStore = () => { localStorage.setItem(MR_KEY, JSON.stringify(mrList)); renderMyRadios(); };
+const mrHost = ip => ip.trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+// same rule as the connection code: only private / CGNAT / link-local IPv4 addresses, optional :port
+function mrCheckIp(ip) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::(\d{1,5}))?$/.exec(ip);
+  if (!m) return "Enter an IP address like 192.168.1.20 (optionally with :port).";
+  const [a, b, c, d] = m.slice(1, 5).map(Number);
+  if ([a, b, c, d].some(x => x > 255)) return "Each part of the IP address must be 0–255.";
+  if (m[5] && (+m[5] < 1 || +m[5] > 65535)) return "The port must be 1–65535.";
+  const local = a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127) || a === 127;
+  return local ? null : "Only local network addresses can be used (10.x, 172.16–31.x, 192.168.x, 100.64–127.x, 169.254.x).";
+}
+function renderMyRadios() {
+  const cur = netSess?.host;
+  $("mrEmpty").style.display = mrList.length ? "none" : "";
+  $("mrTable").innerHTML = mrList.length ? `<tr><th>Radio</th><th>IP address</th><th>Login</th><th></th></tr>` + mrList.map(r => `
+    <tr${cur === r.ip ? ' class="on"' : ""}><td><b>${esc(r.name || r.ip)}</b>${r.model ? `<br><span class="mut">${esc(r.model)}</span>` : ""}${cur === r.ip ? ' <span class="tag">connected</span>' : ""}</td>
+    <td>${esc(r.ip)}${r.last ? `<br><span class="mut">last ${new Date(r.last).toLocaleDateString()}</span>` : ""}</td>
+    <td>${esc(r.user || "ubnt")}<br><span class="mut">${r.pass ? "🔒 password saved" : "asks for password"}</span></td>
+    <td class="acts"><button class="b p" data-mr="connect" data-id="${r.id}">🔌 Connect</button> <button class="b" data-mr="edit" data-id="${r.id}" title="Edit">✏ Edit</button> <button class="b del" data-mr="rm" data-id="${r.id}" title="Remove">🗑</button></td></tr>`).join("") : "";
+  if (netSess) $("netSaveCur").style.display = mrList.some(r => r.ip === netSess.host) ? "none" : "";
+}
+function mrOpen(r = null, prefill = {}) {
+  mrEditing = r?.id || null;
+  const v = r || prefill;
+  $("mrFormTitle").textContent = r ? `Edit ${r.name || r.ip}` : "Add radio";
+  $("mrName").value = v.name || ""; $("mrIp").value = v.ip || ""; $("mrUser").value = v.user || localStorage.getItem("net.user") || "ubnt";
+  $("mrPass").value = r?.pass || ""; $("mrRemember").checked = !!r?.pass; $("mrMsg").textContent = "";
+  $("mrForm").style.display = "block"; $("myRadios").scrollIntoView({ behavior: "smooth", block: "start" }); (v.ip ? $("mrName") : $("mrIp")).focus();
+}
+function mrSave() {
+  const ip = mrHost($("mrIp").value), err = mrCheckIp(ip);
+  if (err) { $("mrMsg").innerHTML = `<span class="warn">${esc(err)}</span>`; $("mrIp").focus(); return null; }
+  if (mrList.some(r => r.ip === ip && r.id !== mrEditing)) { $("mrMsg").innerHTML = `<span class="warn">${esc(ip)} is already in My radios.</span>`; return null; }
+  const pass = $("mrPass").value, keep = $("mrRemember").checked && pass;
+  const old = mrList.find(r => r.id === mrEditing);
+  const entry = { ...(old || { id: uid() }), name: $("mrName").value.trim(), ip, user: $("mrUser").value.trim() || "ubnt", pass: keep ? pass : "" };
+  if (old && old.ip !== ip) { delete entry.model; delete entry.last; }
+  mrList = old ? mrList.map(r => r.id === old.id ? entry : r) : [...mrList, entry];
+  mrStore(); $("mrForm").style.display = "none"; mrEditing = null;
+  if (netSess?.host === ip) mrConnected(ip); // saving the radio we're connected to: record its model now
+  return { entry, pass };
+}
+async function mrConnect(r, pass = r.pass) {
+  if (!pass) { showLogin(r.ip, r.name || r.ip); $("netUser").value = r.user || "ubnt"; return; }
+  $("netLogin").style.display = "block"; $("netLoginHost").textContent = r.name || r.ip;
+  $("netIp").value = r.ip; $("netUser").value = r.user || "ubnt"; $("netPass").value = pass;
+  $("netConnect").click();
+}
+function mrConnected(ip) {
+  const r = mrList.find(x => x.ip === ip); if (!r) { renderMyRadios(); return; }
+  r.last = Date.now(); if (netLast?.model) r.model = netLast.model; if (!r.name && netLast?.hostname) r.name = netLast.hostname; mrStore();
+}
+$("mrAdd").onclick = () => mrOpen();
+$("mrCancel").onclick = () => { $("mrForm").style.display = "none"; mrEditing = null; };
+$("mrSave").onclick = mrSave;
+$("mrSaveConnect").onclick = () => { const s = mrSave(); if (s) mrConnect(s.entry, s.pass); };
+["mrName", "mrIp", "mrUser", "mrPass"].forEach(id => $(id).addEventListener("keydown", e => { if (e.key === "Enter") mrSave(); }));
+$("mrTable").addEventListener("click", e => {
+  const b = e.target.closest("[data-mr]"); if (!b) return;
+  const r = mrList.find(x => x.id === b.dataset.id); if (!r) return;
+  if (b.dataset.mr === "connect") { if (!netBackend) return alert("Connecting needs the desktop or Android app."); mrConnect(r); }
+  if (b.dataset.mr === "edit") mrOpen(r);
+  if (b.dataset.mr === "rm" && confirm(`Remove ${r.name || r.ip} from My radios?`)) {
+    mrList = mrList.filter(x => x.id !== r.id); if (mrEditing === r.id) { $("mrForm").style.display = "none"; mrEditing = null; } mrStore();
+  }
+});
+$("netSaveCur").onclick = () => { if (!netSess) return; const s = netLast; mrOpen(null, { ip: netSess.host, name: s?.hostname || "", user: $("netUser").value || localStorage.getItem("net.user") }); };
+setTimeout(renderMyRadios);
 $("netConnect").onclick = async () => {
   const ip = $("netIp").value.trim(), user = $("netUser").value.trim(), pass = $("netPass").value;
   if (!ip) return;
@@ -1290,6 +1441,7 @@ $("netConnect").onclick = async () => {
     localStorage.setItem("net.user", user); $("netPass").value = "";
     netSess = s; netHist = []; $("netLogin").style.display = "none"; $("netLive").style.display = "block";
     locReset(); await netPoll(); netTimer = setInterval(netPoll, 1000);
+    mrConnected(s.host);
     s.configuredLocation().then(c => { if (netSess === s) { loc.cfg = c; loc.cfgDone = true; renderLoc(); } });
     $("netLive").scrollIntoView({ behavior: "smooth" });
   } catch (e) { $("netLoginStatus").textContent = "Could not connect: " + e.message; }
@@ -1369,7 +1521,7 @@ async function netDisconnect() {
   clearInterval(netTimer); netTimer = null;
   if (netSess) { const s = netSess; netSess = null; s.logout(); }
   netLast = null; $("netLive").style.display = "none"; $("liveRssi").textContent = "";
-  sigPeakV = null; renderSigMeter();
+  sigPeakV = null; renderSigMeter(); renderMyRadios();
 }
 $("netDisconnect").onclick = netDisconnect;
 
