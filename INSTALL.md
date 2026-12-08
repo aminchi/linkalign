@@ -130,6 +130,31 @@ Apple only lets you install apps from the App Store or apps signed with an Apple
 
 ---
 
+## Natural voice on a computer (optional)
+
+On a computer, the voice guide uses the system's built-in voices, which can sound robotic (especially on Linux). You can install **Piper**, a free speech engine with human-sounding voices that works offline. LinkAlign finds it automatically. Phones don't need this: they already have natural voices (on Android pick a voice marked **HQ**).
+
+**Linux:** open a terminal and run these lines (about 115 MB, no admin rights needed):
+```
+mkdir -p ~/.local/opt ~/.local/share/piper-voices
+curl -L https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_linux_x86_64.tar.gz | tar -xz -C ~/.local/opt
+cd ~/.local/share/piper-voices
+V=https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/lessac/medium/en_US-lessac-medium
+curl -L -o en_US-lessac-medium.onnx "$V.onnx" -o en_US-lessac-medium.onnx.json "$V.onnx.json"
+```
+
+**Windows:**
+1. Download **[piper_windows_amd64.zip](https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip)**.
+2. Press **Win + R**, type `%LOCALAPPDATA%` and press Enter. Unzip the download there, so you get a folder called **piper** with `piper.exe` inside.
+3. In that **piper** folder, create a folder called **voices**.
+4. Download both files of a voice into **voices**, for example [en_US-lessac-medium.onnx](https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/lessac/medium/en_US-lessac-medium.onnx) and [en_US-lessac-medium.onnx.json](https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json).
+
+**Then:** restart LinkAlign, open **Align → ⚙ Voice settings** and press **▶ Test voice**. Natural voices are marked **★**, and *Automatic* uses one when it's there.
+
+**More voices** (British, Australian, male, female, other languages) are listed at [huggingface.co/rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices). Each voice is a pair of files, `name.onnx` and `name.onnx.json`: put both in the voices folder.
+
+---
+
 ## First steps after installing
 
 1. **Plan tab:** press **➕ Add site** and tap the map, or right-click the map → **Add site here**. Add a second site, then press **🔗 Link sites** and tap both sites.
